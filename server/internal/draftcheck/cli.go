@@ -43,7 +43,7 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 	Render(stdout, draftPath, r)
 
 	if r.Pass {
-		p, err := WriteReceipt(draftPath, specPath, r.Text, time.Now())
+		p, err := WriteReceipt(draftPath, specPath, r.Text, spec.Kind, time.Now())
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
@@ -54,7 +54,7 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 
 	failed := 0
 	for _, c := range r.Checks {
-		if !c.Pass {
+		if !c.Pass && !c.Advisory {
 			failed++
 		}
 	}

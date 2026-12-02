@@ -12,8 +12,8 @@ import (
 // writeTools are the ones that can.
 var (
 	readOnlyTools = []string{"byline_status", "byline_brief", "byline_lint", "byline_factlint",
-		"byline_voicecheck", "byline_calibrate", "byline_settings_read"}
-	writeTools = []string{"byline_draftcheck", "byline_flag", "byline_setup_save", "byline_settings_save"}
+		"byline_plan_check", "byline_voicecheck", "byline_calibrate", "byline_settings_read"}
+	writeTools = []string{"byline_draftcheck", "byline_check", "byline_flag", "byline_setup_save", "byline_settings_save"}
 )
 
 // TestTools_EveryToolClassifiedExactlyOnce locks the byline_* tools'
@@ -29,8 +29,8 @@ func TestTools_EveryToolClassifiedExactlyOnce(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	want(t, names, []string{"byline_status", "byline_brief", "byline_lint", "byline_factlint", "byline_draftcheck",
-		"byline_voicecheck", "byline_flag", "byline_calibrate", "byline_setup_save", "byline_settings_read",
-		"byline_settings_save"})
+		"byline_check", "byline_plan_check", "byline_voicecheck", "byline_flag", "byline_calibrate", "byline_setup_save",
+		"byline_settings_read", "byline_settings_save"})
 	both := append(append([]string{}, readOnlyTools...), writeTools...)
 	sort.Strings(both)
 	sorted := append([]string{}, names...)
@@ -49,6 +49,7 @@ func TestTools_ReadOnlyToolsWriteNothing(t *testing.T) {
 	args := map[string]map[string]any{
 		"byline_lint":       {"text": "Plain."},
 		"byline_factlint":   {"draft": "a", "source": "b"},
+		"byline_plan_check": {"spec": map[string]any{"reader": "Sam"}},
 		"byline_voicecheck": {"text": "Plain."},
 		"byline_calibrate": {"corpus": corpusOf(
 			"Thanks, done with the quick review of the latest numbers from this week's pilot sites, and I folded the updated figures into the planning deck before sending it around to the wider group ahead of Thursday's budget meeting next week, so everyone has the same view going in.",

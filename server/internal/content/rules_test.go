@@ -338,6 +338,22 @@ func TestCoreRules_M5NavigateAndUnpackAreFigurative(t *testing.T) {
 	t.Fatal("G7 not found")
 }
 
+// TestCoreRules_AsksLeadsAndNumbersMultiple is round 2 change 3, updated by
+// round 5 change 3: what the reader needs first comes alone in the first
+// sentence, the decision and any ask follow, and two or more asks go in a
+// numbered list, so a reader doesn't have to dig a buried ask out of prose.
+func TestCoreRules_AsksLeadsAndNumbersMultiple(t *testing.T) {
+	asks := str(coreRules(t).VoiceTarget, "asks")
+	for _, want := range []string{
+		"The first sentence answers what the reader needs first, on its own",
+		"Two or more asks also go in a numbered list",
+	} {
+		if !strings.Contains(asks, want) {
+			t.Errorf("voice_target.asks %q doesn't contain %q", asks, want)
+		}
+	}
+}
+
 func TestCoreStance_Shape(t *testing.T) {
 	text := readFile(t, "rules/core-stance.md")
 	if n := len(strings.Fields(text)); n > 600 {

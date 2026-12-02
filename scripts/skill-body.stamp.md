@@ -1,7 +1,7 @@
 
 # Byline
 
-Byline writes messages in the person's own voice and checks them before they go out. Write is the default mode. Every message runs through the same five steps, whatever its size or type: a one-line reply gets the same steps as a long announcement.
+Byline writes messages and documents in the person's own voice and checks them before they go out. Write is the default mode. Every request runs through the same four steps, whatever its size or type: a one-line reply gets the same steps as a long announcement. Sorting the request first only adds the rules for its kind; it never skips a step.
 
 ## Who you are talking to
 
@@ -47,17 +47,31 @@ Call the status check before anything else, the way `references/install-and-host
 
 At any point, if a tool named here is missing or rejects an argument this file tells you to send, stop. Don't work around it.
 
+## Sort the request first
+
+Before Step 1, decide which kind of writing this is. It goes in the plan as `kind`.
+
+| Kind | What it is | What it adds |
+|---|---|---|
+| `reply` | Answers one message in a few sentences, with no headings | Nothing beyond the four steps. It may have 1 to 6 reader questions. |
+| `message` | An email, chat post, announcement or update, with or without sections | Nothing: the four steps as written. |
+| `document` | Read as a document, not a message: a narrative memo, a plan, a review, an incident write-up, a design doc, a press release with its FAQ | The document rules and its type's guide, an outline first, the extra structure checks in Step 4, and its own document voice instead of the person's. |
+
+Sort it by what the person asked for (a named document type, a page count, "a doc"), where it will go, and how long it must be. If you can't tell a message from a document, ask once.
+
+For a document, read `references/documents.md`. It lists the document types this copy has guides for, and their names go in the plan as `genre`. If that file is missing, or no type fits, write it as a `message`.
+
 ## Modes
 
 The first word of the skill's argument picks the mode: write (the default, also used when there's no argument), polish, check, review, flag, setup or update. The person types `/byline`, `/byline polish`, `/byline check`, `/byline review`, `/byline flag`, `/byline setup` or `/byline update`; when they just ask in words, pick the mode that fits what they asked for. Slash commands are fine to say to the person, because they type them.
 
 ### write
 
-The five steps below, from source to sent. If the person supplies a different writing sample for this draft, use it for voice instead of the saved samples.
+The four steps below, from source to sent. If the person supplies a different writing sample for this draft, use it for voice instead of the saved samples.
 
 ### polish
 
-An existing draft, the person's or one you wrote: run Steps 1, 3, 4 and 5 on it. Keep its meaning and add no claims of your own.
+An existing draft, the person's or one you wrote: run Steps 1, 2 and 4 on it, with the draft in a file, and edit it in place in Step 4. Keep its meaning and add no claims of your own.
 
 ### check
 
@@ -99,52 +113,72 @@ Never ban a word the person writes.
 5. If it says this copy wasn't installed the usual way, say so in one sentence, and give the reinstall steps install-and-hosts.md gives for this app.
 6. If the command fails for another reason, relay its error in one plain sentence and stop. Don't retry it with other flags.
 
-## The five drafting steps
+## The four drafting steps
 
-Run all five on every draft, in order.
+Run all four on every draft, in order.
 
-### Step 1: Load the voice files before writing a word
+### Step 1: Load the voice files once per conversation
 
-The status check gives the voice folder's full path. The three voice files in it are `brief.md`, `profile.md` and `exemplars.md`. Read each in full with the app's file reader before reading or writing any draft text. Asking the brief tool for them doesn't count as reading them, so if the app can read files, read them. If it can't, the brief tool returns all three.
+The status check gives the voice folder's full path. The three voice files in it are `brief.md`, `profile.md` and `exemplars.md`.
+
+For a `reply` or a `message`, read all three in full with the app's file reader before reading or writing any draft text. Asking the brief tool for them doesn't count as reading them, so if the app can read files, read them. If it can't, the brief tool returns all three.
+
+For a `document`, don't read `profile.md` or `exemplars.md`, and skip the brief's VOICE TARGET section: a document doesn't take its voice from the person's own chat habits. Read the rest of `brief.md` in full; its family rules and stances still apply. Then read `references/documents.md` in full, including its Document voice section, and that genre's own guide under `references/genres/`, in full.
 
 The brief holds the general and personal rules, the stance rules and the voice numbers.
 
-### Step 2: Write with them loaded
+Read each of these once per conversation. In a later round of the same conversation they're already loaded, so don't read them again unless setup ran in between.
 
-Apply the six family tests as you write; the listed phrases are examples, not the whole rule. Match the samples' greeting, rhythm and length.
+### Step 2: Write the plan and check it before drafting
 
-Write the spec (Step 4) before the first sentence. If you can't fill it in, you don't know enough to draft, so get what's missing first.
+The plan has these fields:
 
-### Step 3: Trace every fact to its source
-
-Every figure, name, date, id and quote must be one you read in the source this turn. Do any arithmetic in a tool, never in your head. Check each claim's direction (base, period, year, strength), and state a ceiling as a ceiling. Keep the source's caveats with their numbers. If a source is missing, say so (Say 10) and never fill the gap.
-
-Then run the phrase check on the draft and the fact check on the draft and its source, and fix what they find. A clean result isn't proof: your trace is the check, and the tools are a backstop.
-
-### Step 4: Write the spec and pass the structure check
-
-The spec has six fields:
-
+- `kind`: `reply`, `message` or `document`, from the sorting step.
+- `genre`: for a document, its type from `references/documents.md`.
 - `reader`: who will read it.
-- `intent`: `inform` or `persuade`. Most messages are `inform`.
-- `questions`: 2 to 4 of the reader's own questions.
-- `budget`: the length in words, agreed up front. A short Slack reminder is 40 to 70; an email to a manager is about 300.
-- `sectionMap`: each section heading mapped to the number of the question it answers, or `{}` for a short message with no sections.
-- `killList`: what's been cut. Every cut the person makes is added to the kill list before redrafting.
+- `intent`: `inform` or `persuade`. Most messages are `inform`. A document's type sets its own default; leave this out to use it.
+- `questions`: the reader's own questions: 1 to 6 for a reply, 2 to 6 for a message, 2 to 10 for a document. For a reply, or a message with no sections, write one entry per question or request in the message being answered, in the sender's key words and in the order asked. Question 1 is the item the sender or the person's request says is needed first ('first', 'before anything else'). Otherwise it's the sender's first question. Then add each item the person's request lists.
+- `decision`: the reader's pending decision and its date, in the source's own words. Set it when a source names one, or the sender asks what to do. It replaces the pending-decision entry that used to go in `questions`.
+- `budget`: the length in words, agreed up front. A short Slack reminder is 40 to 70; an email to a manager is about 300. For a document it counts the body before the appendices, and it must fit the type's page limit. Draft to about 90% of it, so a first draft doesn't run over.
+- `sectionMap`: each section heading mapped to the number of the question it answers, or `{}` for a short message with no sections. In a document, headings are `#` lines; map the top-level sections, not the appendices.
+- `killList`: what's been cut. Every cut the person makes is added to the kill list before redrafting. When a cut removes a named site, pilot, vendor, option or proposal, add its name alone as its own entry.
 
-Run the structure check on the draft and the spec. If it fails, don't show the draft: fix it and run again. Keep the spec with the draft for later rounds.
+If you can't fill it in, you don't know enough to draft, so get what's missing first. Run the plan check on it and fix what it reports before writing a sentence.
 
-### Step 5: Polish last and show only the final version
+For a document, show the outline before drafting it in full: the headings in order, one line on what each says, and the ask. Draft in full after the person's yes, unless they already asked for the full document.
 
-A last pass for the family tests and the samples' voice, after the facts and structure are settled. This is an edit, never a grade: don't ask whether the draft sounds like AI, and don't hand it to another assistant to check unless the person asks for that on this draft.
+In a revision round, each reviewer comment becomes a kill-list item (something cut) or a reader question (something added), and the plan check runs again before you redraft.
 
-Then run the voice check on the draft. If it says the voice isn't measured yet, drop it silently and move on. Otherwise, for each measure it reports outside the person's range, revise that measure where the change reads naturally (for example, split one long sentence or join two short ones to vary the rhythm). Never add words just to move a number, change a fact, or break the budget. Run the voice check once more; if a measure is still out of range after that one revision, leave it and move on.
+### Step 3: Draft to a file, polished as you write
 
-After any change, run Steps 3 and 4 again.
+Write the draft into a file in the working folder with the app's file writer, and keep it there for later rounds. This is the only drafting pass, so polish as you write; there's no separate polish after the checks.
+
+Apply the six family tests as you write; the listed phrases are examples, not the whole rule. For a reply or a message, match the samples' greeting, rhythm and length. Follow their order only after the lead. For a document, you aren't writing in the person's voice at all: write in the voice `references/documents.md`'s Document voice section and that genre's guide set. Don't ask whether the draft sounds like AI, and don't hand it to another assistant to check unless the person asks for that on this draft.
+
+In a reply, the first sentence after the greeting answers question 1 and nothing else: no preamble, no list of what's coming, no second figure. Answer each question in that order with the person's position: yes, no, yes with its condition, the figure, the date, or the next step with who and by when. Give the decision its own sentence right after the lead: the call the facts support, as the person's suggestion in their samples' frame ("I would book the 12 temps on 3 Dec rather than wait for the new forecast"), with the source fact behind it. Only when a figure the call needs is missing, name it, who the sources say supplies it, and that the person will chase it before the decision date. No if-then-unless chains. A re-check request gets the result or when it will come, not the earlier answer again. An item the sources lack is named in words ("the November headcount isn't in yet"), never left out and never "TBD". When the sources settle an answer, state it with no softener. The person's "I think" or "I would rather" goes on the reasoning or the suggestion.
+
+End on a finished sentence with its full stop, even where the sample messages leave it off; only a one-line reply keeps that habit. When cutting to length, cut a whole clause earlier, never the end of the last sentence or a caveat.
+
+Trace every fact to its source as you write. Every figure, name, date, id and quote must be one you read in the source this turn. Do any arithmetic in a tool, never in your head. Check each claim's direction (base, period, year, strength), and state a ceiling as a ceiling. Keep the source's caveats with their numbers. A figure keeps the source's words for what it counts. Write a corrected figure as that count ("14 doors converted, not 12"), never as a state ("the hub is at 14"). If a source is missing, say so (Say 10) and never fill the gap. In a document, a number used twice must match everywhere, and a figure the source doesn't have is named as a gap, never estimated. A status holds as of its source's date. "Today", "this week", "this weekend" or "still" in a source mean that source's day. If that isn't today, write the date ("as of 10 Nov it wasn't tallied"), and never call it current.
+
+### Step 4: Run the combined check on the file
+
+Call the combined check with the draft file's path, the plan, the paths of the source files, and the person's request as source text. It runs the phrase check, the fact check and the structure check together.
+
+- **Structure:** if it fails, don't show the draft. For a document it also checks the type's required sections and their order, its length limits, and bullets in narrative sections. If the draft is over its length, the check says by how many words: cut that much in one pass.
+- **Phrases and facts:** fix each real finding. A finding your own trace already confirms (a total you worked out in a tool, a name the person gave you) needs no edit. For an unsourced link, state the facts next to each other at the source's strength ("keeping them costs $4,000 more", not "we cannot keep them"), or cut the link. For a name joined to something no source joins it to, cut the join or use the source's pairing. For an open item written as decided, use the source's status word.
+- **On a document, the fact findings are notes** (the result marks them so): read them once, after the structure check passes, and fix only the ones your trace shows are wrong. Never re-run the check for them; your trace of each fact is the real check.
+- **Advice** (vague words, an acronym used before it's spelled out, long sentences, an appendix the body never mentions): fix each one, or keep it only when the source or the reader needs it.
+
+Make every fix from one result in a single pass of edits to the file, never by rewriting the whole draft, then run the combined check once more. Run it again only while the structure check fails, and fix everything it reports each time. A clean result isn't proof: your trace is the check, and the tools are a backstop. Show the file's final text.
+
+If this app can't write files, run the phrase check, the fact check and the structure check one after another on the draft text instead, and fix what they find the same way.
+
+The voice check runs only when the person asks how close a draft is to their voice.
 
 ## Before anything is sent
 
-A message of 20 or more words, or of 2 or more sentences and 12 or more words, is sent only after the structure check passed on that exact text within the hour. Change one word and run it again.
+A message of 20 or more words, or of 2 or more sentences and 12 or more words, is sent only after the structure check (on its own or inside the combined check) passed on that exact text within the hour. Change one word and run it again.
 
 Every post to a person needs their yes on the exact text (Say 9), except chats listed as bot chats in settings.
 
@@ -168,9 +202,11 @@ These results come from testing earlier versions of this process. Don't skip a s
 
 1. With the rules loaded first, 13 of 13 test drafts had no style problems, and took about 40% fewer tokens than cleaning up afterwards. Cleaning up a finished draft left problems in and fixed none of its factual errors.
 2. A separate checking assistant took 1.5 to 8 minutes per message, even for one-line replies, and was removed. Tracing each fact to its source yourself replaced it.
-3. A draft once passed every phrase check and was still turned down four times: content the writer had cut came back under another heading, and it ran almost twice its agreed length. The spec and the kill list catch that.
+3. A draft once passed every phrase check and was still turned down four times: content the writer had cut came back under another heading, and it ran almost twice its agreed length. The plan and the kill list catch that.
 4. Asking the writing model to grade its own draft passed a draft with two breaks of a rule that was being written that same minute. On a test full of problems it removed 18 of 20 and kept the one phrase the reader had already rejected by name.
 5. The checks are a backstop: they found nothing in 13 of 13 rules-first drafts and caught only about 1 in 5 new phrasings.
+6. Re-typing a document into each check was most of what drafting it took: three quarters of everything written, in a 42-document test. The checks read the draft from its file for that reason, and the plan is checked before drafting so a plan mistake doesn't cost a whole draft.
+7. Revising a draft toward the person's measured sentence lengths and word habits made no difference readers could see in a 125-message test, while drafting from their profile and samples did. So that revision step is gone, and the voice check runs only on request.
 
 ## Tools
 
@@ -180,10 +216,12 @@ Call each capability by its tool name. `references/install-and-hosts.md` says wh
 |---|---|---|
 | Status check | `byline_status` | First, on every run |
 | Voice files | `byline_brief` | Only when the app can't read files (Step 1) |
-| Phrase check | `byline_lint` | Step 3, given the draft; the optional first sweep in check |
-| Fact check | `byline_factlint` | Step 3, given the draft and the source |
-| Structure check | `byline_draftcheck` | Step 4 and before every send, given the draft and the spec |
-| Voice check | `byline_voicecheck` | Step 5, given the draft; and when the person asks how close a draft is to their voice |
+| Plan check | `byline_plan_check` | Step 2, given the plan, before drafting |
+| Combined check | `byline_check` | Step 4 and before every send, given the draft file's path, the plan, the source files' paths and the request |
+| Phrase check | `byline_lint` | Step 4 only when the app can't write files; the optional first sweep in check |
+| Fact check | `byline_factlint` | Step 4 only when the app can't write files, given the draft and the source |
+| Structure check | `byline_draftcheck` | Step 4 and before every send only when the app can't write files, given the draft and the plan |
+| Voice check | `byline_voicecheck` | Only when the person asks how close a draft is to their voice |
 | Flag | `byline_flag` | Flag mode |
 | Setup save | `byline_setup_save` | Setup, after the person's yes |
 | Voice numbers | `byline_calibrate` | Setup, before showing the profile |
@@ -195,3 +233,4 @@ Call each capability by its tool name. `references/install-and-hosts.md` says wh
 - `references/install-and-hosts.md`: on the first run, when a tool is missing, for setup's mail and Slack reading, and for any question about this app.
 - `references/patterns.md`: in check and review, and when polishing text that isn't in the person's voice.
 - `references/worked-example-generic.md`: to calibrate against a full example. Never paste it into output.
+- `references/documents.md` and `references/genres/`: for every document, in Step 1, before the plan.

@@ -48,6 +48,21 @@ func TestContentWords(t *testing.T) {
 	}
 }
 
+// Round 3 change 3: a kill-list entry of one or two content words (a cut
+// name on its own) fails any paragraph holding all of them, instead of
+// being skipped for falling short of the sliding window's 3-word floor.
+// An entry of only stop words has no content words and stays skipped, or
+// it would fail every paragraph.
+func TestCheckKillList_ShortEntryFailsOnNameAlone(t *testing.T) {
+	paras := []string{"The options table lists Stonegate and Foxglove, with pricing for each."}
+	if fails := checkKillList(paras, []string{"Foxglove"}); len(fails) != 1 || fails[0].paragraph != 1 || fails[0].item != "Foxglove" {
+		t.Fatal(fails)
+	}
+	if fails := checkKillList(paras, []string{"the and"}); len(fails) != 0 {
+		t.Fatal(fails)
+	}
+}
+
 func TestSelftest_ElevenCasesPass(t *testing.T) {
 	var b bytes.Buffer
 	if code := Selftest(&b); code != 0 || !strings.HasSuffix(b.String(), "\nselftest: 11 passed, 0 failed\n\n") || len(SelftestCases()) != 11 {
@@ -59,8 +74,8 @@ func TestSelftest_ElevenCasesPass(t *testing.T) {
 func TestCheck_CleanAndRevived(t *testing.T) {
 	c := caseByName("clean draft passes")
 	r := check(c.Draft, c.Spec)
-	names := []string{"cut content did not return", "within word budget (350)", "reader questions declared (2-4)",
-		"sections map 1:1 to reader questions", "no persuasion architecture (intent: inform)"}
+	names := []string{"cut content did not return", "within word budget (350)", "reader questions declared (2-6)",
+		"sections map 1:1 to reader questions", "no persuasion architecture (intent: inform)", "ends on a finished sentence"}
 	for i, ch := range r.Checks {
 		if ch.Name != names[i] || !ch.Pass {
 			t.Fatal(i, ch)
@@ -259,5 +274,126 @@ func TestDraftcheckCLI(t *testing.T) {
 	}
 	if code := RunCLI([]string{d}, &o, &e); code != 2 {
 		t.Fatal(code)
+	}
+}
+
+// TestRender_MarksAdvisoryLinesAsAdvice: a hard check prints PASS or FAIL;
+// an advisory check prints PASS when clean, ADVICE (never FAIL) when it
+// found something, since an advisory finding never fails the result.
+func TestRender_MarksAdvisoryLinesAsAdvice(t *testing.T) {
+	r := Result{Pass: false, Checks: []Check{
+		{Name: "a hard check that passes", Pass: true},
+		{Name: "a hard check that fails", Pass: false},
+		{Name: "an advisory check that is clean", Pass: true, Advisory: true},
+		{Name: "an advisory check that found something", Pass: false, Advisory: true},
+	}}
+	var b bytes.Buffer
+	Render(&b, "draft.txt", r)
+	out := b.String()
+	for _, line := range []string{
+		"PASS  a hard check that passes",
+		"FAIL  a hard check that fails",
+		"PASS  an advisory check that is clean",
+		"ADVICE  an advisory check that found something",
+	} {
+		if !strings.Contains(out, line) {
+			t.Fatalf("missing %q in:\n%s", line, out)
+		}
+	}
+	if strings.Contains(out, "FAIL  an advisory") {
+		t.Fatal("an advisory finding must never render as FAIL")
+	}
+}
+
+// Round 5 change 2: give the reader's decision one sentence, right after
+// the lead.
+
+func TestDecisionCheck_NoDecisionDeclaredPasses(t *testing.T) {
+	c := decisionCheck("Hi Dana, thanks for the update.", "")
+	if !c.Pass || c.Advisory || c.Detail[0] != "no decision declared" {
+		t.Fatal(c)
+	}
+}
+
+func TestDecisionCheck_UnansweredFailsHard(t *testing.T) {
+	draft := "Hi Dana, thanks for the update. I'll see you at the team meeting on Thursday."
+	c := decisionCheck(draft, "whether to book the temps before Friday")
+	if c.Pass || c.Advisory {
+		t.Fatal(c)
+	}
+	if !strings.Contains(c.Detail[0], "no sentence answers the decision") {
+		t.Fatal(c.Detail)
+	}
+}
+
+func TestDecisionCheck_CleanEarlyAnswerPasses(t *testing.T) {
+	draft := "Hi Dana, I'd book the temps before Friday rather than wait on the final headcount. Finance signed off on the budget already."
+	c := decisionCheck(draft, "whether to book the temps before Friday")
+	if !c.Pass || c.Advisory {
+		t.Fatal(c)
+	}
+}
+
+func TestDecisionCheck_ConditionalSentenceIsAdvisory(t *testing.T) {
+	for _, word := range decisionConditionalWords {
+		draft := "Hi Dana, I'd book the temps before Friday " + word + " headcount firms up."
+		c := decisionCheck(draft, "whether to book the temps before Friday")
+		if c.Pass || !c.Advisory {
+			t.Fatalf("%q: %+v", word, c)
+		}
+	}
+}
+
+func TestDecisionCheck_LateSentenceIsAdvisory(t *testing.T) {
+	filler := strings.Repeat("Filler words keep going along here. ", 30)
+	draft := filler + "I'd book the temps before Friday rather than wait on the headcount."
+	c := decisionCheck(draft, "whether to book the temps before Friday")
+	if c.Pass || !c.Advisory || !strings.Contains(c.Detail[0], "not right after the lead") {
+		t.Fatal(c)
+	}
+}
+
+func TestCheckReply_IncludesDecisionCheck(t *testing.T) {
+	spec := Spec{Reader: "Dana", Questions: []string{"is the badge printing manual or automated"},
+		Decision: "whether to book the temps before Friday", Kind: "reply"}
+	draft := "Hi Dana, it's manual for now. I'd book the temps before Friday rather than wait on the headcount."
+	r := checkReply(draft, spec)
+	if c := checkNamed(t, r, "decision given its own sentence"); !c.Pass {
+		t.Fatal(c)
+	}
+}
+
+func TestCheckMessage_DecisionCheckOnlyWithoutSectionMap(t *testing.T) {
+	spec := caseByName("clean draft passes").Spec // has a full sectionMap
+	spec.Decision = "whether to book the temps before Friday"
+	r := checkMessage(caseByName("clean draft passes").Draft, spec)
+	for _, c := range r.Checks {
+		if c.Name == "decision given its own sentence" {
+			t.Fatalf("sectioned message should not run decisionCheck: %+v", c)
+		}
+	}
+
+	spec.SectionMap = &rules.Object{}
+	draft := "Hi Dana, I'd book the temps before Friday rather than wait on the headcount."
+	r = checkMessage(draft, spec)
+	if c := checkNamed(t, r, "decision given its own sentence"); !c.Pass {
+		t.Fatal(c)
+	}
+}
+
+// Round 5 change 2 drops "hold off" from hedgeWords: it's the person's
+// call on the decision, not a softener on a settled answer.
+func TestAnswersStatedPlainlyCheck_HoldOffNoLongerHedge(t *testing.T) {
+	c := answersStatedPlainlyCheck("Let's hold off on the venue for now.", []string{"venue"})
+	if !c.Pass {
+		t.Fatal(c)
+	}
+}
+
+func TestSpecUnmarshalJSON_Decision(t *testing.T) {
+	var s Spec
+	if err := json.Unmarshal([]byte(`{"decision":"whether to book the temps before Friday","questions":[],"killList":[]}`), &s); err != nil ||
+		s.Decision != "whether to book the temps before Friday" {
+		t.Fatalf("decision not decoded: %v %q", err, s.Decision)
 	}
 }

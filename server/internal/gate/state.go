@@ -3,6 +3,7 @@ package gate
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,6 +53,89 @@ func readMarkFile(slug, key string) string {
 // its setup-offer context to this session, so it fires once per session.
 func setupOfferedFile(slug string) string {
 	return filepath.Join(paths.StateDir(), slug+".setup-offered")
+}
+
+// documentPendingFile names the mark that records a document request has
+// been detected in this session (prompt's isDocumentRequest check) and
+// not yet confirmed by a newer structure-check receipt -- stop.go's Stop
+// check reads it.
+func documentPendingFile(slug string) string {
+	return filepath.Join(paths.StateDir(), slug+".document-pending")
+}
+
+// promptLogSuffix names the file prompt's recordPrompt call appends every
+// real user turn to: the session's own running transcript of what the
+// person actually typed, so byline_check can use it as a source Byline
+// captured itself (change 2), never the model's own retelling.
+const promptLogSuffix = ".prompt-log"
+
+func promptLogFile(slug string) string {
+	return filepath.Join(paths.StateDir(), slug+promptLogSuffix)
+}
+
+// RecordPrompt appends text to the session's own prompt-log file, so it
+// can grow across turns within one conversation. Does nothing when slug
+// or text is empty. Every error is ignored, per writeStateFile's own
+// contract.
+func RecordPrompt(slug, text string) {
+	if slug == "" || text == "" {
+		return
+	}
+	existing, _ := os.ReadFile(promptLogFile(slug))
+	data := text
+	if len(existing) > 0 {
+		data = string(existing) + "\n\n" + text
+	}
+	writeStateFile(promptLogFile(slug), []byte(data))
+}
+
+// LatestPersonRequest returns the prompt-log transcript RecordPrompt has
+// built for whichever session most recently had a real turn, the
+// person's own words, never anything the model wrote. ok is false when no
+// session has one yet.
+//
+// shortcut: like latestReceiptTime (stop.go), this isn't tied to the
+// caller's own session, so a second session's turn can make this one's
+// request disappear from view. Tie it to a session together with change
+// 5's receipts, if parallel sessions ever make that bite.
+func LatestPersonRequest() (string, bool) {
+	dir := paths.StateDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	var latestPath string
+	var latestMod time.Time
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), promptLogSuffix) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if latestPath == "" || info.ModTime().After(latestMod) {
+			latestPath, latestMod = filepath.Join(dir, e.Name()), info.ModTime()
+		}
+	}
+	if latestPath == "" {
+		return "", false
+	}
+	b, err := os.ReadFile(latestPath)
+	if err != nil || len(b) == 0 {
+		return "", false
+	}
+	return string(b), true
+}
+
+// documentAttemptFile names the mark that records this session (not
+// another one sharing the same voice folder) has itself asked one of
+// Byline's own check tools about a document plan, with the time --
+// stop.go's Stop check reads it so a receipt only clears this session's
+// own pending mark (W11), and so a pending mark with no attempt at all
+// by the end of the next turn can be dropped rather than held for days.
+func documentAttemptFile(slug string) string {
+	return filepath.Join(paths.StateDir(), slug+".document-attempt")
 }
 
 // writeStateFile creates the state folder (0o700) and writes data to path
@@ -123,14 +207,109 @@ func setupOffered(slug string) bool {
 	return fileExists(setupOfferedFile(slug))
 }
 
-// resetSession clears a session's armed mark and its three read marks, on
-// startup and clear.
+// documentPendingTimeFormat is receipt.go's own millisecond-precision
+// format, not arm's plain time.RFC3339 (seconds only): stop.go compares
+// this mark against a receipt's millisecond-precision file-name
+// timestamp, and a mark and a receipt landing in the same second would
+// otherwise compare equal or backwards.
+const documentPendingTimeFormat = "2006-01-02T15:04:05.000Z"
+
+// markDocumentPending records that a document request has been detected
+// in this session, with the time, so stop.go's Stop check can tell
+// whether a later structure-check receipt covers it. Does nothing when
+// slug is empty.
+func markDocumentPending(slug string) {
+	if slug == "" {
+		return
+	}
+	writeStateFile(documentPendingFile(slug), []byte(fmt.Sprintf(`{"at":%q}`, time.Now().UTC().Format(documentPendingTimeFormat))))
+}
+
+// documentPendingAt reports the time markDocumentPending(slug) last ran,
+// and whether it has (and not since reset or clearDocumentPending).
+func documentPendingAt(slug string) (time.Time, bool) {
+	if slug == "" {
+		return time.Time{}, false
+	}
+	b, err := os.ReadFile(documentPendingFile(slug))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var v struct {
+		At string `json:"at"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(documentPendingTimeFormat, v.At)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// clearDocumentPending removes the pending-document mark: on reset, and
+// once stop.go finds a structure-check receipt newer than it.
+func clearDocumentPending(slug string) {
+	if slug == "" {
+		return
+	}
+	os.Remove(documentPendingFile(slug))
+}
+
+// markDocumentAttempt records that this session itself just called one
+// of Byline's own check tools about a document plan, with the time.
+// Does nothing when slug is empty.
+func markDocumentAttempt(slug string) {
+	if slug == "" {
+		return
+	}
+	writeStateFile(documentAttemptFile(slug), []byte(fmt.Sprintf(`{"at":%q}`, time.Now().UTC().Format(documentPendingTimeFormat))))
+}
+
+// documentAttemptAt reports the time markDocumentAttempt(slug) last ran,
+// and whether it has (and not since reset or clearDocumentAttempt).
+func documentAttemptAt(slug string) (time.Time, bool) {
+	if slug == "" {
+		return time.Time{}, false
+	}
+	b, err := os.ReadFile(documentAttemptFile(slug))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var v struct {
+		At string `json:"at"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(documentPendingTimeFormat, v.At)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// clearDocumentAttempt removes the document-attempt mark: on reset, and
+// once stop.go has used it to clear a pending mark.
+func clearDocumentAttempt(slug string) {
+	if slug == "" {
+		return
+	}
+	os.Remove(documentAttemptFile(slug))
+}
+
+// resetSession clears a session's armed mark, its pending-document mark
+// and its three read marks, on startup and clear.
 func resetSession(slug string) {
 	if slug == "" {
 		return
 	}
 	os.Remove(armedFile(slug))
 	os.Remove(setupOfferedFile(slug))
+	os.Remove(promptLogFile(slug))
+	clearDocumentPending(slug)
+	clearDocumentAttempt(slug)
 	for _, key := range []string{"brief", "profile", "exemplars"} {
 		os.Remove(readMarkFile(slug, key))
 	}
@@ -138,11 +317,16 @@ func resetSession(slug string) {
 
 // isSessionMark reports whether name is one of the gate's own session
 // marks under paths.StateDir(): an armed file (slug+".armed"), a read
-// mark (slug+".read-"+key), or a setup-offered file (slug+".setup-offered").
+// mark (slug+".read-"+key), a setup-offered file
+// (slug+".setup-offered"), a pending-document file
+// (slug+".document-pending"), a document-attempt file
+// (slug+".document-attempt"), or a prompt-log file (slug+promptLogSuffix).
 // pruneState touches only these, never another file something else in
 // Byline put in state/, such as rules-saved (M1).
 func isSessionMark(name string) bool {
-	return strings.HasSuffix(name, ".armed") || strings.Contains(name, ".read-") || strings.HasSuffix(name, ".setup-offered")
+	return strings.HasSuffix(name, ".armed") || strings.Contains(name, ".read-") ||
+		strings.HasSuffix(name, ".setup-offered") || strings.HasSuffix(name, ".document-pending") ||
+		strings.HasSuffix(name, ".document-attempt") || strings.HasSuffix(name, promptLogSuffix)
 }
 
 // pruneDir removes every entry in dir older than maxAge for which

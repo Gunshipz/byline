@@ -173,6 +173,50 @@ func TestMain_ToolModeDispatch(t *testing.T) {
 	want(t, exitCode(exec.Command(bin, "tool")), 2)
 }
 
+// TestMain_ToolModeDispatch_NewTools confirms `byline-mcp tool <name>`
+// dispatches byline_check and byline_plan_check the same generic way it
+// already dispatches every other tool -- no extra per-tool wiring needed
+// in main.go beyond registering them in buildTools.
+func TestMain_ToolModeDispatch_NewTools(t *testing.T) {
+	bin := buildBinary(t)
+	env := append(append(os.Environ(), "BYLINE_HOME="+filepath.Join(t.TempDir(), "byline"), "HOME="+t.TempDir()), extraTestEnv(false)...)
+
+	cmd := exec.Command(bin, "tool", "byline_plan_check")
+	cmd.Stdin = strings.NewReader(`{"spec":{"reader":"Sam","questions":["q1","q2"],"budget":100,"sectionMap":{"A":1,"B":2}}}`)
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("byline_plan_check: %v %q", err, out)
+	}
+	got := decodeUseNumber(t, string(out))
+	if got["pass"] != true {
+		t.Fatalf("byline_plan_check: %q", out)
+	}
+	if _, ok := got["checks"]; !ok {
+		t.Fatalf("byline_plan_check: no checks in %q", out)
+	}
+
+	draft := filepath.Join(t.TempDir(), "draft.txt")
+	if err := os.WriteFile(draft, []byte("Plain words."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{"draft_path": draft, "spec": map[string]any{"reader": "Sam"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(bin, "tool", "byline_check")
+	cmd.Stdin = bytes.NewReader(payload)
+	cmd.Env = env
+	out, err = cmd.Output()
+	if err != nil {
+		t.Fatalf("byline_check: %v %q", err, out)
+	}
+	got = decodeUseNumber(t, string(out))
+	if _, ok := got["structure"]; !ok {
+		t.Fatalf("byline_check: no structure in %q", out)
+	}
+}
+
 // Gate finding M14: isTerminal is the predicate deciding whether a bare
 // `byline-mcp` with no arguments prints the mode list before serving. A
 // pipe or a regular file (every test's and every real launcher's stdin)

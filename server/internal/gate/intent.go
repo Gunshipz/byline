@@ -70,6 +70,9 @@ func detectDraftIntent(prompt string, extraPhrases []string) bool {
 			return true
 		}
 	}
+	if isDocumentRequest(prompt) {
+		return true
+	}
 	collapsed := collapseSpace(prompt)
 	for _, phrase := range extraPhrases {
 		p := collapseSpace(phrase)

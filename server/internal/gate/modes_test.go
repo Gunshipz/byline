@@ -237,7 +237,10 @@ func TestPrompt_DraftArmsAndInjects(t *testing.T) {
 	if o.HookSpecificOutput.AdditionalContext == "" {
 		t.Error("no session id: the context is still injected")
 	}
-	if e, _ := os.ReadDir(paths.StateDir()); len(e) != 1 {
+	// 2 files from the first call only ("s.armed" and "s"+promptLogSuffix,
+	// change 2's own record of what the person typed): the second call,
+	// with no session id, must add neither.
+	if e, _ := os.ReadDir(paths.StateDir()); len(e) != 2 {
 		t.Errorf("no session id must arm nothing; state has %d files", len(e))
 	}
 }

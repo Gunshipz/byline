@@ -15,17 +15,25 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"byline/internal/genres"
 	"byline/internal/rules"
 	"byline/internal/textutil"
 )
 
-// Spec is the JSON spec a draft is checked against.
+// Spec is the JSON spec a draft is checked against. Kind sorts the request
+// into one of three kinds ("message", the default when empty; "reply"; or
+// "document"); Genre, for a document, names which of Byline's document
+// genres it is. Both are decoded leniently, the same as every other field.
 type Spec struct {
 	Reader     string        `json:"reader"`
 	Intent     string        `json:"intent"`
+	Kind       string        `json:"kind"`
+	Genre      string        `json:"genre"`
 	Questions  []string      `json:"questions"`
+	Decision   string        `json:"decision"`
 	Budget     float64       `json:"budget"`
 	SectionMap *rules.Object `json:"sectionMap,omitempty"`
 	KillList   []string      `json:"killList"`
@@ -38,7 +46,10 @@ type Spec struct {
 type specAux struct {
 	Reader     string          `json:"reader"`
 	Intent     string          `json:"intent"`
+	Kind       string          `json:"kind"`
+	Genre      string          `json:"genre"`
 	Questions  []string        `json:"questions"`
+	Decision   string          `json:"decision"`
 	Budget     json.RawMessage `json:"budget"`
 	SectionMap json.RawMessage `json:"sectionMap"`
 	KillList   []string        `json:"killList"`
@@ -53,7 +64,8 @@ func (s *Spec) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return plainSpecError(err)
 	}
-	s.Reader, s.Intent, s.Questions, s.KillList = aux.Reader, aux.Intent, aux.Questions, aux.KillList
+	s.Reader, s.Intent, s.Kind, s.Genre, s.Questions, s.Decision, s.KillList =
+		aux.Reader, aux.Intent, aux.Kind, aux.Genre, aux.Questions, aux.Decision, aux.KillList
 
 	if len(aux.Budget) > 0 && string(aux.Budget) != "null" {
 		budget, err := parseBudget(aux.Budget)
@@ -121,11 +133,14 @@ func parseSectionMap(raw json.RawMessage) (*rules.Object, error) {
 	return &obj, nil
 }
 
-// Check is one of the five structural checks.
+// Check is one structural check. Advisory is true for a document-kind
+// check that never fails Result.Pass; Pass still says whether it found
+// anything to flag.
 type Check struct {
-	Name   string
-	Pass   bool
-	Detail []string
+	Name     string
+	Pass     bool
+	Detail   []string
+	Advisory bool
 }
 
 // Result is the outcome of checking one draft against one spec.
@@ -149,7 +164,7 @@ func stripBOM(b []byte) []byte {
 }
 
 // Run parses spec, checks draft and, on a pass, writes the receipt through
-// WriteReceipt("", "", result.Text, time.Now()). It errors on bad spec JSON
+// WriteReceipt("", "", result.Text, spec kind, time.Now()). It errors on bad spec JSON
 // or a failed receipt write.
 func Run(draft string, spec []byte) (Result, error) {
 	var s Spec
@@ -158,7 +173,7 @@ func Run(draft string, spec []byte) (Result, error) {
 	}
 	r := check(draft, s)
 	if r.Pass {
-		p, err := WriteReceipt("", "", r.Text, time.Now())
+		p, err := WriteReceipt("", "", r.Text, s.Kind, time.Now())
 		if err != nil {
 			return r, err
 		}
@@ -179,26 +194,16 @@ func Render(w io.Writer, draftPath string, r Result) {
 	fmt.Fprintf(w, "reader: %s\n\n", reader)
 	for _, c := range r.Checks {
 		status := "FAIL"
-		if c.Pass {
+		switch {
+		case c.Pass:
 			status = "PASS"
+		case c.Advisory:
+			status = "ADVICE"
 		}
 		fmt.Fprintf(w, "  %s  %s\n", status, c.Name)
 		for _, d := range c.Detail {
 			fmt.Fprintf(w, "        %s\n", d)
 		}
-	}
-}
-
-// stopWords mirrors draftcheck.mjs's STOP set verbatim.
-var stopWords = map[string]bool{}
-
-func init() {
-	for _, w := range []string{"the", "a", "an", "and", "or", "but", "of", "to", "in", "on", "at", "for", "with", "is", "are", "was",
-		"were", "be", "been", "it", "its", "this", "that", "these", "those", "we", "our", "i", "my", "you", "your", "he", "she", "they",
-		"as", "by", "from", "not", "no", "do", "does", "did", "has", "have", "had", "will", "would", "can", "could", "so", "if", "then",
-		"than", "there", "their", "what", "which", "who", "when", "how", "all", "any", "also", "about", "into", "out", "up", "down",
-		"over", "under", "more", "most", "some", "one", "two"} {
-		stopWords[w] = true
 	}
 }
 
@@ -210,18 +215,9 @@ func words(s string) []string {
 	return wordRe.FindAllString(strings.ToLower(s), -1)
 }
 
-// ContentWords mirrors draftcheck.mjs's content(): words(), minus stop
-// words and anything two characters or shorter.
-func ContentWords(s string) []string {
-	ws := words(s)
-	out := make([]string, 0, len(ws))
-	for _, w := range ws {
-		if !stopWords[w] && len(w) > 2 {
-			out = append(out, w)
-		}
-	}
-	return out
-}
+// ContentWords, used throughout this file, now lives in textutil (round 4
+// change 2), so factlint can share it without importing draftcheck.
+var ContentWords = textutil.ContentWords
 
 // persuasion mirrors draftcheck.mjs's PERSUASION list verbatim, copied into
 // RE2 syntax (none of them need a lookaround).
@@ -278,13 +274,36 @@ type killFail struct {
 
 // checkKillList mirrors draftcheck.mjs's checkKillList(): a windowSize of
 // 30, needing 80% of an entry's content words (at least 3) inside one
-// 30-word sliding window of a paragraph.
+// 30-word sliding window of a paragraph. A one- or two-word entry (a cut
+// name on its own) instead fails any paragraph holding all of its words,
+// since a sliding window needs nothing to find in that case; a zero-word
+// entry (all stopwords) is skipped, or it would fail every paragraph.
 func checkKillList(paras []string, killList []string) []killFail {
 	const windowSize = 30
 	var fails []killFail
 	for _, item := range killList {
 		terms := uniqueStrings(ContentWords(item))
+		if len(terms) == 0 {
+			continue
+		}
 		if len(terms) < 3 {
+			for i, p := range paras {
+				present := map[string]bool{}
+				for _, w := range ContentWords(p) {
+					present[w] = true
+				}
+				var hits []string
+				for _, t := range terms {
+					if !present[t] {
+						hits = nil
+						break
+					}
+					hits = append(hits, t)
+				}
+				if len(hits) == len(terms) {
+					fails = append(fails, killFail{item: item, paragraph: i + 1, matched: hits, excerpt: textutil.Slice16(p, 0, 110)})
+				}
+			}
 			continue
 		}
 		need := int(math.Ceil(float64(len(terms)) * 0.8))
@@ -399,9 +418,10 @@ func sectionMapDisplay(sm *rules.Object, key string) string {
 	}
 }
 
-// checkSectionMap mirrors draftcheck.mjs's checkSectionMap() verbatim,
-// including every message.
-func checkSectionMap(text string, questions []string, sectionMap *rules.Object) sectionResult {
+// extractHeaders finds every message-style header in text: a one-line
+// Markdown-bold, single-asterisk-italic or "#"-"####" heading, in the
+// order they appear, dropping any "Subject:" line.
+func extractHeaders(text string) []string {
 	var headers []string
 	for _, m := range headerRe.FindAllStringSubmatch(text, -1) {
 		h := m[1]
@@ -417,7 +437,15 @@ func checkSectionMap(text string, questions []string, sectionMap *rules.Object) 
 		}
 		headers = append(headers, h)
 	}
+	return headers
+}
 
+// checkSectionMap mirrors draftcheck.mjs's checkSectionMap() verbatim,
+// including every message, except that headers is now supplied by the
+// caller instead of being found here: message and reply kinds pass
+// extractHeaders(text)'s result, and the document kind passes its own
+// top-level, non-appendix Markdown headings.
+func checkSectionMap(headers []string, questions []string, sectionMap *rules.Object) sectionResult {
 	if sectionMap == nil {
 		return sectionResult{headers: headers,
 			problems: []string{"spec has no sectionMap; declare which question each section answers, or set it to {} for a short unsectioned message"}}
@@ -480,100 +508,525 @@ func checkSectionMap(text string, questions []string, sectionMap *rules.Object) 
 	return sectionResult{headers: headers, problems: problems}
 }
 
-// check is the pure, unexported port of draftcheck.mjs's run(), minus the
-// file I/O, printing and receipt write. Run, the CLI and Selftest all use
-// it.
-func check(text string, spec Spec) Result {
+// killListCheck is the "cut content did not return" check, shared by
+// every kind.
+func killListCheck(paras []string, killList []string) Check {
+	fails := checkKillList(paras, killList)
+	var detail []string
+	if len(fails) == 0 {
+		detail = []string{"no killed content found"}
+	} else {
+		for _, f := range fails {
+			detail = append(detail, fmt.Sprintf("para %d revives \"%s\" (matched %s)\n      > %s",
+				f.paragraph, f.item, strings.Join(f.matched, ", "), f.excerpt))
+		}
+	}
+	return Check{Name: "cut content did not return", Pass: len(fails) == 0, Detail: detail}
+}
+
+// budgetCheck is the word-budget ceiling check, shared by every kind.
+// wordsLabel names what wc counts ("words" for message and reply, "body
+// words" for a document, whose budget counts body words only).
+func budgetCheck(wc int, budget float64, wordsLabel string) Check {
+	b := budget
+	if b == 0 {
+		b = math.Inf(1)
+	}
+	within := float64(wc) <= b
+	detail := fmt.Sprintf("%d %s", wc, wordsLabel)
+	if !within {
+		detail += fmt.Sprintf(", over by %s", textutil.FormatNum(float64(wc)-b))
+	}
+	label := "Infinity"
+	if budget != 0 {
+		label = textutil.FormatNum(budget)
+	}
+	name := fmt.Sprintf("within word budget (%s)", label)
+	if wordsLabel != "words" {
+		name = fmt.Sprintf("within word budget (%s, %s)", label, wordsLabel)
+	}
+	return Check{Name: name, Pass: within, Detail: []string{detail}}
+}
+
+// readerQuestionsCheck is the "reader questions declared" check: qMin and
+// qMax give the allowed count, 2-6 for a message, 1-6 for a reply, 2-10
+// for a document.
+func readerQuestionsCheck(qs []string, qMin, qMax int) Check {
+	pass := len(qs) >= qMin && len(qs) <= qMax
+	var detail []string
+	if len(qs) == 0 {
+		detail = []string{"NONE DECLARED — do not draft without these"}
+	} else {
+		for i, q := range qs {
+			detail = append(detail, fmt.Sprintf("%d. %s", i+1, q))
+		}
+	}
+	return Check{Name: fmt.Sprintf("reader questions declared (%d-%d)", qMin, qMax), Pass: pass, Detail: detail}
+}
+
+// answeringPiece finds the first sentence (in order) that answers q: it
+// holds at least half of q's ContentWords (at least one, however short q
+// is). It returns the whole Piece, so a caller that needs the sentence's
+// position in the text (decisionCheck's "starts after word 125") has it.
+func answeringPiece(sentences []textutil.Piece, q string) (textutil.Piece, bool) {
+	terms := ContentWords(q)
+	need := 1
+	if n := len(terms); n > 0 {
+		if h := int(math.Ceil(float64(n) / 2)); h > need {
+			need = h
+		}
+	}
+	for _, p := range sentences {
+		seen := map[string]bool{}
+		for _, w := range ContentWords(p.Text) {
+			seen[w] = true
+		}
+		hits := 0
+		for _, t := range terms {
+			if seen[t] {
+				hits++
+			}
+		}
+		if hits >= need {
+			return p, true
+		}
+	}
+	return textutil.Piece{}, false
+}
+
+// answeringSentence is answeringPiece without the position, for the
+// callers (questionsAnsweredCheck and answersStatedPlainlyCheck) that only
+// need the matched text, so both agree with decisionCheck on which
+// sentence is "the answer".
+func answeringSentence(sentences []textutil.Piece, q string) (string, bool) {
+	p, ok := answeringPiece(sentences, q)
+	return p.Text, ok
+}
+
+// questionsAnsweredCheck is the "every question answered" check: for a
+// reply, or a message with no sectionMap declared, a question has no
+// section to carry its answer, so each one needs its own answering
+// sentence in the draft instead. A question with no answering sentence
+// fails outright, since there's nothing in it to find.
+func questionsAnsweredCheck(text string, questions []string) Check {
+	sentences := textutil.SplitSentences(text)
+
+	var unanswered []string
+	for i, q := range questions {
+		if _, ok := answeringSentence(sentences, q); !ok {
+			unanswered = append(unanswered, fmt.Sprintf("%d. %s", i+1, q))
+		}
+	}
+
+	if len(unanswered) == 0 {
+		return Check{Name: "every question answered", Pass: true,
+			Detail: []string{fmt.Sprintf("%d question(s), each answered in a sentence", len(questions))}}
+	}
+	detail := append([]string{"not answered in any sentence:"}, unanswered...)
+	return Check{Name: "every question answered", Pass: false, Detail: detail}
+}
+
+// hedgeWords are round 4 change 5's softeners: a settled answer stated
+// with one of these reads as open when the sources have already settled
+// it. The person's own "I think" or "I would rather" belongs on the
+// reasoning or the suggestion, not the answer itself. Round 5 change 2
+// drops "hold off": it's the person's call on the decision, not a
+// softener on a settled answer.
+var hedgeWords = []string{
+	"i think", "probably", "possibly", "perhaps", "maybe", "might",
+	"not sure", "hard to say", "it depends",
+}
+
+// answersStatedPlainlyCheck is round 4 change 5's advisory check: if the
+// first sentence answering a question (the same sentence
+// questionsAnsweredCheck credits) holds a hedge word, it's flagged by name
+// -- advisory only, since a genuinely open answer should stay open.
+func answersStatedPlainlyCheck(text string, questions []string) Check {
+	sentences := textutil.SplitSentences(text)
+
+	var hedged []string
+	for i, q := range questions {
+		sentence, ok := answeringSentence(sentences, q)
+		if !ok {
+			continue
+		}
+		for _, w := range hedgeWords {
+			if wordMatcher(w).MatchString(sentence) {
+				hedged = append(hedged, fmt.Sprintf("%d. %s -- hedged with %q: %q", i+1, q, w, strings.TrimSpace(sentence)))
+				break
+			}
+		}
+	}
+
+	if len(hedged) == 0 {
+		return Check{Name: "answers stated plainly", Pass: true, Advisory: true,
+			Detail: []string{"no hedged answers found"}}
+	}
+	detail := append([]string{"keep the softener on the reasoning, state the answer plainly:"}, hedged...)
+	return Check{Name: "answers stated plainly", Pass: false, Advisory: true, Detail: detail}
+}
+
+// decisionConditionalWords flags a decision sentence hedged behind an
+// if-then-unless chain instead of stated as the person's own call.
+var decisionConditionalWords = []string{
+	"if", "unless", "assuming", "depending on", "provided", "once",
+}
+
+// decisionLeadWords is how close to the lead round 5 change 2 wants the
+// decision sentence: one that only shows up after this many words no
+// longer reads as "right after the lead".
+const decisionLeadWords = 125
+
+// decisionCheck is round 5 change 2's check: when the plan names a pending
+// decision, the draft needs a sentence answering it (the same match
+// answeringPiece uses for a reader question). No decision declared is
+// nothing to check. A decision with no answering sentence fails outright;
+// one that's answered but hedged behind a conditional, or that starts too
+// late to read as right after the lead, is advisory rather than a hard
+// fail, since it did get an answer -- just not the shape the reader wants.
+func decisionCheck(text, decision string) Check {
+	const name = "decision given its own sentence"
+	if strings.TrimSpace(decision) == "" {
+		return Check{Name: name, Pass: true, Detail: []string{"no decision declared"}}
+	}
+
+	sentences := textutil.SplitSentences(text)
+	p, ok := answeringPiece(sentences, decision)
+	if !ok {
+		return Check{Name: name, Pass: false,
+			Detail: []string{fmt.Sprintf("no sentence answers the decision: %s", decision)}}
+	}
+	sentence := strings.TrimSpace(p.Text)
+
+	for _, w := range decisionConditionalWords {
+		if wordMatcher(w).MatchString(p.Text) {
+			return Check{Name: name, Pass: false, Advisory: true,
+				Detail: []string{fmt.Sprintf("reads as an if-then-unless chain (%q), not the person's call: %q", w, sentence)}}
+		}
+	}
+	if before := len(words(text[:p.Start])); before > decisionLeadWords {
+		return Check{Name: name, Pass: false, Advisory: true,
+			Detail: []string{fmt.Sprintf("starts after word %d, not right after the lead: %q", before, sentence)}}
+	}
+	return Check{Name: name, Pass: true, Detail: []string{fmt.Sprintf("answered: %q", sentence)}}
+}
+
+// answeringSentenceIndex is answeringPiece's sentence number, for
+// leadCheck (round 5 change 3), so it agrees with every other check on
+// which sentence is "the answer" and can say where that sentence sits.
+func answeringSentenceIndex(sentences []textutil.Piece, q string) (int, bool) {
+	p, ok := answeringPiece(sentences, q)
+	if !ok {
+		return -1, false
+	}
+	for i, s := range sentences {
+		if s.Start == p.Start {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+// skipLeadGreeting drops a leading greeting line from text -- four words
+// or fewer, ending in a comma (such as "Hi," or "Harriet,") -- so
+// leadCheck judges the first sentence that actually says something, not
+// the salutation. A greeting folded into the first sentence ("Hi Dana,
+// here's the update.") isn't on its own line, so it's left alone; the
+// sentence split handles that case on its own.
+func skipLeadGreeting(text string) string {
+	rest := strings.TrimLeft(text, "\n")
+	line, tail, found := strings.Cut(rest, "\n")
+	if !found {
+		line = rest
+	}
+	fields := strings.Fields(line)
+	if n := len(fields); n == 0 || n > 4 || !strings.HasSuffix(fields[n-1], ",") {
+		return text
+	}
+	return tail
+}
+
+// leadCheck is round 5 change 3's "leads with what the reader needs
+// first" check: the answer to question 1 -- the item the sender or the
+// person's request says is needed first, or else the sender's first
+// question -- must land in the first two sentences after the greeting, on
+// its own, instead of waiting behind a preamble or a different figure.
+// It runs for a reply and for a message with no sectionMap declared;
+// documents and sectioned messages carry no such ordering promise.
+func leadCheck(text string, questions []string) Check {
+	const name = "leads with what the reader needs first"
+	if len(questions) == 0 {
+		return Check{Name: name, Pass: true, Detail: []string{"no questions declared"}}
+	}
+	body := skipLeadGreeting(cutSignature(text, savedSignatureLines()))
+	sentences := textutil.SplitSentences(body)
+	i, ok := answeringSentenceIndex(sentences, questions[0])
+	if !ok {
+		return Check{Name: name, Pass: false,
+			Detail: []string{"question 1 isn't answered in any sentence: " + questions[0]}}
+	}
+	if i < 2 {
+		return Check{Name: name, Pass: true,
+			Detail: []string{fmt.Sprintf("question 1 answered in sentence %d: %q", i+1, strings.TrimSpace(sentences[i].Text))}}
+	}
+	return Check{Name: name, Pass: false,
+		Detail: []string{fmt.Sprintf("question 1 isn't answered until sentence %d, not the first two: %q", i+1, strings.TrimSpace(sentences[i].Text))}}
+}
+
+// sectionsCheck is the "sections map 1:1 to reader questions" check:
+// headers is the caller's own header list (extractHeaders for a message
+// or reply, the document kind's top-level non-appendix headings for a
+// document), so checkSectionMap itself no longer finds headers on its own.
+func sectionsCheck(headers []string, qs []string, sectionMap *rules.Object) Check {
+	sres := checkSectionMap(headers, qs, sectionMap)
+	var detail []string
+	switch {
+	case len(sres.problems) > 0:
+		detail = sres.problems
+	case sres.shortForm:
+		detail = []string{"short form, no sections — structure check not applicable"}
+	default:
+		detail = []string{fmt.Sprintf("%d section(s), all declared: %s", len(sres.headers), strings.Join(sres.headers, " / "))}
+	}
+	return Check{Name: "sections map 1:1 to reader questions", Pass: len(sres.problems) == 0, Detail: detail}
+}
+
+// persuasionCheck is the "no persuasion architecture" check: intent
+// defaults to "inform" when empty, same as today.
+func persuasionCheck(text string, intent string) Check {
+	if intent == "" {
+		intent = "inform"
+	}
+	var hits []string
+	if intent == "inform" {
+		for _, re := range persuasion {
+			if m := re.FindString(text); m != "" {
+				hits = append(hits, m)
+			}
+		}
+	}
+	var detail []string
+	if len(hits) == 0 {
+		detail = []string{"reads as a report"}
+	} else {
+		for _, h := range hits {
+			detail = append(detail, fmt.Sprintf("\"%s\" argues instead of reporting", h))
+		}
+	}
+	return Check{Name: fmt.Sprintf("no persuasion architecture (intent: %s)", intent), Pass: len(hits) == 0, Detail: detail}
+}
+
+// endingBannedLastWords leaves a line reading as cut off even behind a
+// stray full stop: a preposition, conjunction or article has no sentence
+// left to finish.
+var endingBannedLastWords = map[string]bool{
+	"and": true, "or": true, "but": true, "the": true, "a": true, "to": true,
+	"of": true, "for": true, "with": true, "so": true, "which": true, "that": true,
+}
+
+// endingPunctRe matches a line ending that reads as finished: '.', '?' or
+// '!', optionally followed by a closing quote, bracket or up to two '*'
+// (Markdown's italic or bold closer).
+var endingPunctRe = regexp.MustCompile(`[.?!]["'’”)\]]*\*{0,2}$`)
+
+// endingListItemRe matches a line that is a bullet or numbered list item,
+// which has no sentence-ending full stop to give.
+var endingListItemRe = regexp.MustCompile(`^\s*(?:[-*•+]|\d+[.)])\s+\S`)
+
+// endingURLRe matches a line ending in a bare URL, the natural way a
+// reply ends when it's just handing over a link.
+var endingURLRe = regexp.MustCompile(`https?://\S+$`)
+
+// endingEmojiRe matches a line ending in a Unicode emoji or a Slack
+// ":name:" emoji shortcode.
+var endingEmojiRe = regexp.MustCompile(`(?:[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]|:[a-z0-9_+-]+:)\s*$`)
+
+// lastNonBlankLine returns the last non-blank line of text, or "" when
+// text is entirely blank.
+func lastNonBlankLine(text string) string {
+	lines := strings.Split(text, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.TrimSpace(lines[i]) != "" {
+			return lines[i]
+		}
+	}
+	return ""
+}
+
+// isShortSingleSentenceBody reports whether text, after the sign-off is
+// cut, is one sentence under 15 words -- the one shape a one-line reply
+// is allowed to leave without a closing full stop.
+func isShortSingleSentenceBody(text string) bool {
+	n := 0
+	for _, p := range textutil.SplitSentences(text) {
+		if strings.TrimSpace(p.Text) != "" {
+			n++
+		}
+	}
+	return n == 1 && len(words(text)) < 15
+}
+
+// endingCheck is the "ends on a finished sentence" check for a message or
+// reply (never a document): after cutting the sign-off, the draft's last
+// non-blank line must end in '.', '?' or '!' (a closing quote, bracket or
+// '*' may follow), and its last word must not be one that leaves the
+// sentence reading as cut off. A list item, a line ending in a URL or an
+// emoji, and a one-sentence body under 15 words are exempt, since a short
+// reply, a bare link or a reaction naturally has no closing full stop.
+func endingCheck(text string) Check {
+	const name = "ends on a finished sentence"
+	body := cutSignature(text, savedSignatureLines())
+	line := lastNonBlankLine(body)
+	switch {
+	case line == "":
+		return Check{Name: name, Pass: true, Detail: []string{"nothing to check"}}
+	case endingListItemRe.MatchString(line), endingURLRe.MatchString(strings.TrimRight(line, " \t")),
+		endingEmojiRe.MatchString(line):
+		return Check{Name: name, Pass: true, Detail: []string{"ends in a list item, a link or an emoji"}}
+	case isShortSingleSentenceBody(body):
+		return Check{Name: name, Pass: true, Detail: []string{"a one-line reply keeps the sample messages' habit of dropping the full stop"}}
+	}
+	trimmed := strings.TrimRight(line, " \t")
+	ws := words(trimmed)
+	lastWord := ""
+	if len(ws) > 0 {
+		lastWord = ws[len(ws)-1]
+	}
+	if endingPunctRe.MatchString(trimmed) && !endingBannedLastWords[lastWord] {
+		return Check{Name: name, Pass: true, Detail: []string{"ends on a finished sentence"}}
+	}
+	return Check{Name: name, Pass: false, Detail: []string{"the reply ends without a full stop, so a reader takes it as cut off."}}
+}
+
+// finishResult builds a Result from checks: Pass is true only when every
+// non-advisory check passed.
+func finishResult(reader, text string, wc int, checks []Check) Result {
+	pass := true
+	for _, c := range checks {
+		if !c.Advisory && !c.Pass {
+			pass = false
+		}
+	}
+	return Result{Pass: pass, Reader: reader, Text: text, Words: wc, Checks: checks}
+}
+
+// checkMessage is kind "message" (and the default when kind is empty):
+// today's five checks, plus questionsAnsweredCheck, answersStatedPlainlyCheck
+// and leadCheck when spec.SectionMap is empty (an unsectioned message has no
+// section to carry a question's answer, or its ordering, instead).
+func checkMessage(text string, spec Spec) Result {
 	text = textutil.Normalize(text)
 	text = stripMeta(text)
 	paras := paragraphs(text)
 	wc := len(words(text))
+	headers := extractHeaders(text)
 
-	var checks []Check
+	checks := []Check{
+		killListCheck(paras, spec.KillList),
+		budgetCheck(wc, spec.Budget, "words"),
+		readerQuestionsCheck(spec.Questions, 2, 6),
+		sectionsCheck(headers, spec.Questions, spec.SectionMap),
+	}
+	if spec.SectionMap == nil || len(*spec.SectionMap) == 0 {
+		checks = append(checks, questionsAnsweredCheck(text, spec.Questions))
+		checks = append(checks, answersStatedPlainlyCheck(text, spec.Questions))
+		checks = append(checks, decisionCheck(text, spec.Decision))
+		checks = append(checks, leadCheck(text, spec.Questions))
+	}
+	checks = append(checks, persuasionCheck(text, spec.Intent), endingCheck(text))
+	return finishResult(spec.Reader, text, wc, checks)
+}
 
-	// 1. kill list
-	fails := checkKillList(paras, spec.KillList)
-	var killDetail []string
-	if len(fails) == 0 {
-		killDetail = []string{"no killed content found"}
+// checkReply is kind "reply": any heading fails, reader questions may be
+// 1 to 6 instead of 2 to 6, and -- a reply never has a section to carry an
+// answer or its ordering -- questionsAnsweredCheck, answersStatedPlainlyCheck
+// and leadCheck always run.
+func checkReply(text string, spec Spec) Result {
+	text = textutil.Normalize(text)
+	text = stripMeta(text)
+	paras := paragraphs(text)
+	wc := len(words(text))
+	headers := extractHeaders(text)
+
+	var headingCheck Check
+	if len(headers) == 0 {
+		headingCheck = Check{Name: "no headings in a reply", Pass: true, Detail: []string{"no headings — reads as a reply"}}
 	} else {
-		for _, f := range fails {
-			killDetail = append(killDetail, fmt.Sprintf("para %d revives \"%s\" (matched %s)\n      > %s",
-				f.paragraph, f.item, strings.Join(f.matched, ", "), f.excerpt))
+		headingCheck = Check{Name: "no headings in a reply", Pass: false,
+			Detail: []string{fmt.Sprintf("a reply has no headings; found: %s", strings.Join(headers, " / "))}}
+	}
+
+	checks := []Check{
+		killListCheck(paras, spec.KillList),
+		budgetCheck(wc, spec.Budget, "words"),
+		readerQuestionsCheck(spec.Questions, 1, 6),
+		headingCheck,
+		questionsAnsweredCheck(text, spec.Questions),
+		answersStatedPlainlyCheck(text, spec.Questions),
+		decisionCheck(text, spec.Decision),
+		leadCheck(text, spec.Questions),
+		persuasionCheck(text, spec.Intent),
+		endingCheck(text),
+	}
+	return finishResult(spec.Reader, text, wc, checks)
+}
+
+// defaultGenresOnce and defaultGenresSet cache genres.Default()'s result:
+// the embedded genres.json, read once per process, or an empty Set on
+// any error (treated the same as "no genres file").
+var (
+	defaultGenresOnce sync.Once
+	defaultGenresSet  *genres.Set
+)
+
+func defaultGenres() *genres.Set {
+	defaultGenresOnce.Do(func() {
+		set, err := genres.Default()
+		if err != nil {
+			set = &genres.Set{}
 		}
-	}
-	checks = append(checks, Check{Name: "cut content did not return", Pass: len(fails) == 0, Detail: killDetail})
+		defaultGenresSet = set
+	})
+	return defaultGenresSet
+}
 
-	// 2. budget
-	budget := spec.Budget
-	if budget == 0 {
-		budget = math.Inf(1)
-	}
-	within := float64(wc) <= budget
-	budgetDetail := fmt.Sprintf("%d words", wc)
-	if !within {
-		budgetDetail += fmt.Sprintf(", over by %s", textutil.FormatNum(float64(wc)-budget))
-	}
-	budgetLabel := "Infinity"
-	if spec.Budget != 0 {
-		budgetLabel = textutil.FormatNum(spec.Budget)
-	}
-	checks = append(checks, Check{Name: fmt.Sprintf("within word budget (%s)", budgetLabel), Pass: within, Detail: []string{budgetDetail}})
+// check is the pure, unexported port of draftcheck.mjs's run(), minus the
+// file I/O, printing and receipt write, using Byline's embedded genre
+// set. Run, the CLI and Selftest all use it.
+func check(text string, spec Spec) Result {
+	return checkWith(text, spec, defaultGenres())
+}
 
-	// 3. reader questions declared
-	qs := spec.Questions
-	qPass := len(qs) >= 2 && len(qs) <= 4
-	var qDetail []string
-	if len(qs) == 0 {
-		qDetail = []string{"NONE DECLARED — do not draft without these"}
-	} else {
-		for i, q := range qs {
-			qDetail = append(qDetail, fmt.Sprintf("%d. %s", i+1, q))
-		}
-	}
-	checks = append(checks, Check{Name: "reader questions declared (2-4)", Pass: qPass, Detail: qDetail})
-
-	// 4. every section maps to a declared reader question, and vice versa
-	sres := checkSectionMap(text, qs, spec.SectionMap)
-	var sDetail []string
-	switch {
-	case len(sres.problems) > 0:
-		sDetail = sres.problems
-	case sres.shortForm:
-		sDetail = []string{"short form, no sections — structure check not applicable"}
+// checkWith is check's testable core: set lets a test feed a fixture
+// genre set instead of the embedded one. It dispatches on spec.Kind:
+// "" and "message" keep today's exact behavior, "reply" and "document"
+// add their own rules, and any other value fails naming the three kinds.
+func checkWith(text string, spec Spec, set *genres.Set) Result {
+	switch spec.Kind {
+	case "", "message":
+		return checkMessage(text, spec)
+	case "reply":
+		return checkReply(text, spec)
+	case "document":
+		return checkDocument(text, spec, set)
 	default:
-		sDetail = []string{fmt.Sprintf("%d section(s), all declared: %s", len(sres.headers), strings.Join(sres.headers, " / "))}
+		return Result{Reader: spec.Reader, Checks: []Check{unknownKindCheck(spec.Kind)}}
 	}
-	checks = append(checks, Check{Name: "sections map 1:1 to reader questions", Pass: len(sres.problems) == 0, Detail: sDetail})
+}
 
-	// 5. persuasion architecture when informing
-	intent := spec.Intent
-	if intent == "" {
-		intent = "inform"
+// validKind reports whether kind is one checkWith dispatches on: "" (the
+// default, same as "message"), "message", "reply" or "document". PlanCheck
+// shares this so a kind it would reject is exactly the one checkWith would.
+func validKind(kind string) bool {
+	switch kind {
+	case "", "message", "reply", "document":
+		return true
 	}
-	var pHits []string
-	if intent == "inform" {
-		for _, re := range persuasion {
-			if m := re.FindString(text); m != "" {
-				pHits = append(pHits, m)
-			}
-		}
-	}
-	var pDetail []string
-	if len(pHits) == 0 {
-		pDetail = []string{"reads as a report"}
-	} else {
-		for _, h := range pHits {
-			pDetail = append(pDetail, fmt.Sprintf("\"%s\" argues instead of reporting", h))
-		}
-	}
-	checks = append(checks, Check{Name: fmt.Sprintf("no persuasion architecture (intent: %s)", intent), Pass: len(pHits) == 0, Detail: pDetail})
+	return false
+}
 
-	failed := 0
-	for _, c := range checks {
-		if !c.Pass {
-			failed++
-		}
-	}
-	return Result{Pass: failed == 0, Reader: spec.Reader, Text: text, Words: wc, Checks: checks}
+// unknownKindCheck is the "kind" check for a kind validKind rejects,
+// shared by checkWith's default case and PlanCheck.
+func unknownKindCheck(kind string) Check {
+	return Check{Name: "kind", Detail: []string{fmt.Sprintf("%q is not a known kind; kind must be message, reply or document", kind)}}
 }

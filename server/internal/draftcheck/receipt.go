@@ -22,6 +22,7 @@ type Receipt struct {
 	Spec  string   `json:"spec"`
 	At    string   `json:"at"`
 	Words []string `json:"words"`
+	Kind  string   `json:"kind,omitempty"` // the spec's kind; the Stop check clears a pending document only on "document"
 }
 
 // WriteReceipt writes a receipt for text under paths.ReceiptsDir()
@@ -29,12 +30,12 @@ type Receipt struct {
 // "<now.UnixMilli()>-<6 random digits>.json", and returns its path.
 // draftPath and specPath are empty when Run wrote it, filled in when the
 // CLI did.
-func WriteReceipt(draftPath, specPath, text string, now time.Time) (string, error) {
+func WriteReceipt(draftPath, specPath, text, kind string, now time.Time) (string, error) {
 	dir := paths.ReceiptsDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	rec := Receipt{Draft: draftPath, Spec: specPath, At: now.UTC().Format("2006-01-02T15:04:05.000Z"), Words: ContentWords(MessageText(text))}
+	rec := Receipt{Draft: draftPath, Spec: specPath, At: now.UTC().Format("2006-01-02T15:04:05.000Z"), Words: ContentWords(MessageText(text)), Kind: kind}
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return "", err

@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "wordsPerPage": 650,
+  "acronymAllow": ["ABC"],
+  "genres": [
+    {
+      "id": "memo",
+      "name": "memo",
+      "aliases": ["memo", "memorandum"],
+      "guide": "references/genres/memo.md",
+      "intent": "persuade",
+      "maxBodyWords": 900,
+      "sentenceCap": 30,
+      "bulletsInNarrative": false,
+      "appendixAliases": ["appendix", "appendices"],
+      "vagueWords": ["significant", "robust"],
+      "sources": ["https://example.test/memo-guide"],
+      "sections": [
+        {"name": "Purpose", "aliases": ["purpose", "executive summary"], "required": true, "maxWords": 0, "bulletsOK": false},
+        {"name": "Recommendation", "aliases": ["recommendation"], "required": true, "maxWords": 200, "bulletsOK": false},
+        {"name": "FAQ", "aliases": ["faq", "questions"], "required": false, "maxWords": 0, "bulletsOK": true}
+      ]
+    },
+    {
+      "id": "postmortem",
+      "name": "postmortem",
+      "aliases": ["postmortem", "post-mortem", "incident review"],
+      "guide": "references/genres/postmortem.md",
+      "intent": "inform",
+      "maxBodyWords": 0,
+      "sentenceCap": 0,
+      "bulletsInNarrative": true,
+      "appendixAliases": ["appendix"],
+      "vagueWords": [],
+      "sources": ["https://example.test/postmortem-guide"],
+      "sections": [
+        {"name": "Summary", "aliases": ["summary"], "required": true, "maxWords": 0, "bulletsOK": false},
+        {"name": "Timeline", "aliases": ["timeline"], "required": true, "maxWords": 0, "bulletsOK": true}
+      ]
+    }
+  ]
+}

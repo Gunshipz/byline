@@ -17,15 +17,37 @@ import (
 // hookOutput is the JSON Byline writes to stdout for one hook call. Claude
 // Code reads hookSpecificOutput's fields to act on the hook, and
 // systemMessage (when set) to show the person a line of plain text.
-// logTool and logCode never reach that JSON, by design: they're decide's
-// own record, for Run's gate-decisions.jsonl line, of which tool this
-// decision was about and a short code for why -- never the reason text
-// shown to the person.
+// Decision and Reason are Claude Code's separate Stop-hook shape
+// (stop.go's stopBlock is the only place that sets them); MarshalJSON
+// below switches to that shape instead of adding it alongside
+// hookSpecificOutput, since Claude Code's Stop event defines no
+// hookSpecificOutput at all. logTool and logCode never reach either JSON
+// shape, by design: they're decide's own record, for Run's
+// gate-decisions.jsonl line, of which tool this decision was about and a
+// short code for why -- never the reason text shown to the person.
 type hookOutput struct {
 	HookSpecificOutput hookSpecific `json:"hookSpecificOutput"`
 	SystemMessage      string       `json:"systemMessage,omitempty"`
+	Decision           string       `json:"decision,omitempty"`
+	Reason             string       `json:"reason,omitempty"`
 	logTool            string       `json:"-"`
 	logCode            string       `json:"-"`
+}
+
+// MarshalJSON writes the Stop hook's own shape -- only "decision" and
+// "reason", no hookSpecificOutput -- when Decision is set, so every other
+// mode's JSON (which never sets it) comes out exactly as it always has.
+func (o hookOutput) MarshalJSON() ([]byte, error) {
+	if o.Decision != "" {
+		return json.Marshal(struct {
+			Decision string `json:"decision"`
+			Reason   string `json:"reason,omitempty"`
+		}{o.Decision, o.Reason})
+	}
+	return json.Marshal(struct {
+		HookSpecificOutput hookSpecific `json:"hookSpecificOutput"`
+		SystemMessage      string       `json:"systemMessage,omitempty"`
+	}{o.HookSpecificOutput, o.SystemMessage})
 }
 
 type hookSpecific struct {
@@ -36,13 +58,15 @@ type hookSpecific struct {
 }
 
 // modes maps a hook mode name to the function that handles it. Tasks 3.4
-// and 3.5 add the pre-tool checks and "pre-tool-extra".
+// and 3.5 add the pre-tool checks and "pre-tool-extra"; "stop" is the
+// document track's Stop-hook check (stop.go).
 var modes = map[string]func(raw []byte) *hookOutput{
 	"session-start":  sessionStart,
 	"prompt":         prompt,
 	"read":           read,
 	"pre-tool":       preTool,
 	"pre-tool-extra": preToolExtra,
+	"stop":           stop,
 }
 
 // Run reads in fully, dispatches to modes[mode], and writes the reply to
@@ -252,13 +276,17 @@ func settingsProblemMessage(err error) string {
 }
 
 // prompt runs on Claude Code's UserPromptSubmit hook: a real turn from the
-// person (never a machine turn, isMachineTurn) can add two independent
-// pieces of context. While setup hasn't run (setupNotDone), the first
+// person (never a machine turn, isMachineTurn) is recorded verbatim to
+// the session's own prompt log (RecordPrompt, change 2) and can add two
+// independent pieces of context. While setup hasn't run (setupNotDone), the first
 // prompt of a session gets setupOfferContext, once per session (the
 // setup-offered mark); it fires whatever the message asks, not only a
 // draft request. A draft request also arms the session and gets
-// promptContext, exactly as before. Either, both or neither may apply, so
-// they're joined when both do.
+// promptContext, exactly as before; when it's also a document request
+// (isDocumentRequest, copy_specific.go), it marks the session's document
+// pending (state.go), for stop.go's Stop check to hold open until a
+// structure check passes. Either, both or neither of the two contexts may
+// apply, so they're joined when both do.
 func prompt(raw []byte) *hookOutput {
 	p, ok := parsePayload(raw)
 	if !ok {
@@ -274,6 +302,11 @@ func prompt(raw []byte) *hookOutput {
 
 	slug := sessionSlug(str(field(p, "session_id", "sessionId")))
 
+	// Byline's own record of what the person actually typed, change 2: a
+	// real source byline_check can use itself, instead of trusting the
+	// model's retelling of its own request.
+	RecordPrompt(slug, text)
+
 	var contexts []string
 	if setupNotDone() && slug != "" && !setupOffered(slug) {
 		markSetupOffered(slug)
@@ -283,6 +316,9 @@ func prompt(raw []byte) *hookOutput {
 	if detectDraftIntent(text, gateSettings().ExtraDraftPhrases) {
 		if slug != "" {
 			arm(slug)
+			if isDocumentRequest(text) {
+				markDocumentPending(slug)
+			}
 		}
 		contexts = append(contexts, promptContext())
 	}
@@ -384,5 +420,6 @@ func preToolExtra(raw []byte) *hookOutput {
 	if !ok {
 		return nil
 	}
+	recordDocumentCheckAttempt(p)
 	return checkTool(p, true)
 }

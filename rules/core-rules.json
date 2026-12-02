@@ -1209,7 +1209,7 @@
     },
     "person": "'We' for work a team shared. 'I' for the writer's own opinions, asks and work.",
     "sentences": "Mixed lengths: a short statement, then a longer one that adds context. Avoid a run of sentences the same length.",
-    "asks": "Put the ask in the same sentence as its reason, in first person, with concrete details (a time, a date, a number), never an abstract noun.",
+    "asks": "The first sentence answers what the reader needs first, on its own. The decision and its date, and any ask, come in the next sentence or two. Two or more asks also go in a numbered list, one per line with who and by when, placed where the person's samples put theirs.",
     "authority": "Claim no more authority than the writer did. A proposal stays a proposal.",
     "stance": "Say whether something is decided or proposed exactly as the writer did.",
     "praise": "Specific: what the person did and what it produced.",

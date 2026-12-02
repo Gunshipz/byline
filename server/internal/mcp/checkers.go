@@ -62,22 +62,42 @@ func withWarningOn(result any, warning string) any {
 // package's Load entry point.
 func loadRules(personal []byte) (*rules.Set, error) { return rules.Load(personal) }
 
-// runLint, runFactlint, runDraftcheck, runVoiceScore and runVoiceCalibrate
-// are thin wrappers over Byline's Phase 1-2 checkers, so no other mcp
-// file imports those packages.
+// runLint, runFactlint, runDraftcheck, runPlanCheck, runVoiceScore and
+// runVoiceCalibrate are thin wrappers over Byline's Phase 1-2 checkers,
+// so no other mcp file imports those packages.
 func runLint(set *rules.Set, text string) []lint.Violation { return lint.Run(set, text) }
 
 func runFactlint(set *rules.Set, draft, source string) []factlint.Flag {
 	return factlint.Run(set, draft, source)
 }
 
+func runFactlintWithSource(set *rules.Set, draft, realSource, modelNotes string) []factlint.SourcedFlag {
+	return factlint.RunWithSource(set, draft, realSource, modelNotes)
+}
+
 func runDraftcheck(draft string, spec []byte) (draftcheck.Result, error) {
 	return draftcheck.Run(draft, spec)
+}
+
+func runPlanCheck(spec []byte) (bool, []draftcheck.Check, error) {
+	return draftcheck.PlanCheck(spec)
 }
 
 func runVoiceScore(set *rules.Set, text string) voice.Result { return voice.Score(set, text) }
 
 func runVoiceCalibrate(corpus string) map[string]any { return voice.Calibrate(corpus) }
+
+// checksToJSON converts checks to byline_draftcheck's own per-check JSON
+// shape ({"name", "pass", "detail", "advisory"}), so byline_check and
+// byline_plan_check's own checks arrays look exactly the same way
+// without naming the draftcheck package themselves.
+func checksToJSON(checks []draftcheck.Check) []map[string]any {
+	out := make([]map[string]any, len(checks))
+	for i, c := range checks {
+		out[i] = map[string]any{"name": c.Name, "pass": c.Pass, "detail": c.Detail, "advisory": c.Advisory}
+	}
+	return out
+}
 
 // friendlyStateError turns ErrNewerFormat or a *state.UnreadableError from
 // a direct LoadMyRules/LoadSettings/UpdateMyRules call into the same plain

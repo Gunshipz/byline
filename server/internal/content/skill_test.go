@@ -20,11 +20,13 @@ var referencePaths = []string{
 	"skills/byline/references/worked-example-generic.md",
 }
 
-// skillTools are the 11 Phase 4 tools SKILL.md names (locked).
+// skillTools are the tools SKILL.md names: the 11 Phase 4 tools, plus the
+// plan check and the combined check (23 Nov 2026 simpler flow).
 var skillTools = []string{
 	"byline_status", "byline_brief", "byline_lint", "byline_factlint",
 	"byline_draftcheck", "byline_voicecheck", "byline_flag", "byline_setup_save",
 	"byline_calibrate", "byline_settings_read", "byline_settings_save",
+	"byline_plan_check", "byline_check",
 }
 
 var headingRe = regexp.MustCompile(`^(#{1,6}) `)
@@ -80,6 +82,7 @@ func TestSkill_Sections(t *testing.T) {
 	want := []string{
 		"## Who you are talking to",
 		"## Start every run with the status check",
+		"## Sort the request first",
 		"## Modes",
 		"### write",
 		"### polish",
@@ -88,12 +91,11 @@ func TestSkill_Sections(t *testing.T) {
 		"### flag",
 		"### setup",
 		"### update",
-		"## The five drafting steps",
-		"### Step 1: Load the voice files before writing a word",
-		"### Step 2: Write with them loaded",
-		"### Step 3: Trace every fact to its source",
-		"### Step 4: Write the spec and pass the structure check",
-		"### Step 5: Polish last and show only the final version",
+		"## The four drafting steps",
+		"### Step 1: Load the voice files once per conversation",
+		"### Step 2: Write the plan and check it before drafting",
+		"### Step 3: Draft to a file, polished as you write",
+		"### Step 4: Run the combined check on the file",
 		"## Before anything is sent",
 		"## What you hand back",
 		"## Why the steps are in this order",
@@ -329,14 +331,34 @@ func TestSkill_NeverAsksUserToCompareDrafts(t *testing.T) {
 	}
 }
 
-// Round 2 fix: write mode only ran the voice check when the person asked,
-// so drafts could ship without it. Step 5 (polish) must now run it on every
-// draft.
-func TestSkill_Step5NamesVoiceCheck(t *testing.T) {
+// 23 Nov 2026 simpler flow, approved by the product owner: the voice-number
+// revision step is gone (it made no difference readers could see), so the
+// voice check runs only on request, and Step 4 runs the combined check on the
+// draft file. This replaces the round 2 rule that ran the voice check on
+// every draft.
+func TestSkill_Step4RunsCombinedCheckAndVoiceCheckIsOnRequest(t *testing.T) {
 	_, body := splitFrontmatter(t, readFile(t, skillPath))
-	step5 := section(t, body, "### Step 5: Polish last and show only the final version")
-	if !strings.Contains(step5, "voice check") {
-		t.Error("\"### Step 5\" doesn't name the voice check")
+	step4 := section(t, body, "### Step 4: Run the combined check on the file")
+	if !strings.Contains(step4, "combined check") {
+		t.Error("\"### Step 4\" doesn't name the combined check")
+	}
+	if !strings.Contains(step4, "voice check runs only when the person asks") {
+		t.Error("\"### Step 4\" doesn't say the voice check runs only on request")
+	}
+	step2 := section(t, body, "### Step 2: Write the plan and check it before drafting")
+	if !strings.Contains(step2, "plan check") {
+		t.Error("\"### Step 2\" doesn't run the plan check before drafting")
+	}
+}
+
+// TestSkill_Step3FollowsSamplesOrderOnlyAfterLead is round 2 change 3: the
+// lead (the answer or the dated decision and ask) comes before the samples'
+// own order, so a reply doesn't bury it in the person's usual rhythm.
+func TestSkill_Step3FollowsSamplesOrderOnlyAfterLead(t *testing.T) {
+	_, body := splitFrontmatter(t, readFile(t, skillPath))
+	step3 := section(t, body, "### Step 3: Draft to a file, polished as you write")
+	if !strings.Contains(step3, "Follow their order only after the lead.") {
+		t.Error("\"### Step 3\" doesn't say to follow the samples' order only after the lead")
 	}
 }
 

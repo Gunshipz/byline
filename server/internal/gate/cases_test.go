@@ -75,7 +75,7 @@ var portedCases = []gateCase{
 	{name: "pipeline-meta prompt does not arm", origin: "wrg §1", session: true,
 		steps: []step{stepPrompt("create a hook that forces you to use the humanizer before you draft a message")}, want: "unarmed"},
 	{name: "formal-document prompt does not arm", origin: "wrg §1", session: true,
-		steps: []step{stepPrompt("write a 6-pager on the filing archive")}, want: "unarmed"},
+		steps: []step{stepPrompt(copyFormalDocPrompts[0])}, want: "unarmed"},
 	{name: "system-reminder notification does not arm", origin: "wrg §1", session: true,
 		steps: []step{stepPrompt("<system-reminder>\nAgent \"drafter\" completed: " + draftReplyPrompt + "\n</system-reminder>")}, want: "unarmed"},
 	{name: "SYSTEM NOTIFICATION does not arm", origin: "wrg §1", session: true,

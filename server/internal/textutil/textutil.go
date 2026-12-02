@@ -8,6 +8,7 @@ package textutil
 import (
 	"math"
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -192,6 +193,41 @@ func CutClosingSignature(s string) int {
 		}
 	}
 	return -1
+}
+
+// stopWords mirrors draftcheck.mjs's STOP set verbatim. Moved here (round
+// 4 change 2) so factlint can share it with draftcheck.
+var stopWords = map[string]bool{}
+
+func init() {
+	for _, w := range []string{"the", "a", "an", "and", "or", "but", "of", "to", "in", "on", "at", "for", "with", "is", "are", "was",
+		"were", "be", "been", "it", "its", "this", "that", "these", "those", "we", "our", "i", "my", "you", "your", "he", "she", "they",
+		"as", "by", "from", "not", "no", "do", "does", "did", "has", "have", "had", "will", "would", "can", "could", "so", "if", "then",
+		"than", "there", "their", "what", "which", "who", "when", "how", "all", "any", "also", "about", "into", "out", "up", "down",
+		"over", "under", "more", "most", "some", "one", "two"} {
+		stopWords[w] = true
+	}
+}
+
+var wordRe = regexp.MustCompile(`[a-z0-9']+`)
+
+// words mirrors draftcheck.mjs's words(): every run of ASCII letters,
+// digits or apostrophes, lowercased, including stop words.
+func words(s string) []string {
+	return wordRe.FindAllString(strings.ToLower(s), -1)
+}
+
+// ContentWords mirrors draftcheck.mjs's content(): words(), minus stop
+// words and anything two characters or shorter.
+func ContentWords(s string) []string {
+	ws := words(s)
+	out := make([]string, 0, len(ws))
+	for _, w := range ws {
+		if !stopWords[w] && len(w) > 2 {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // Piece is one span SplitSentences cuts s into: its text and the byte

@@ -31,12 +31,14 @@ const setupOfferContext = "Byline hasn't learned this person's voice yet, and th
 // promptContext is the context UserPromptSubmit injects on a draft request:
 // what to read, and the checks a send must pass.
 func promptContext() string {
-	return fmt.Sprintf("Byline: this is a request to write a message. Before you write any of it, read these three files with the Read tool: "+
+	return fmt.Sprintf("Byline: load the byline skill before anything else, and follow it for this request. "+
+		"Sort the request first: a quick reply, a structured message, or a document; for a document, read the byline skill's document rules and that document type's guide before planning. "+
+		"Before you write any of it, read these three files with the Read tool: "+
 		"the writing brief at %s, the person's writing profile at %s, and their sample emails at %s. "+
 		"Write the draft with all three loaded. Check every number, name, date and quote against its source yourself. "+
-		"Before anything is sent, write a spec for the draft and pass Byline's structure check on it; "+
+		"Before anything is sent, write a plan with its kind, genre, reader, intent, reader questions, word budget, section map and kill list, and pass Byline's combined check on the draft and that plan; "+
 		"a send is stopped until that check passes on the same words. "+
-		"Finish with Byline's polish pass, and show the person only the final version.",
+		"Show the person only the final version.",
 		paths.BriefPath(), paths.ProfilePath(), paths.ExemplarsPath())
 }
 

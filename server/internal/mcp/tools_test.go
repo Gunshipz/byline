@@ -1,12 +1,14 @@
 package mcp
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"byline/internal/factlint"
+	"byline/internal/gate"
 	"byline/internal/lint"
 	"byline/internal/paths"
 	"byline/internal/version"
@@ -178,5 +180,323 @@ func TestVoicecheckTool_NotMeasuredIsPlainSentence(t *testing.T) {
 	want(t, out["message"], "Byline hasn't measured this person's voice yet; setup does that.")
 	if _, has := out["voice_score"]; has {
 		t.Fatalf("zeros presented as a score: %v", out)
+	}
+}
+
+// TestReadCappedFile_PlainEnglishErrors covers byline_check's draft_path
+// and source_paths reading: a missing, non-regular, oversized or
+// non-UTF-8 file each give one plain sentence naming the path, and an
+// ordinary file reads back unchanged.
+func TestReadCappedFile_PlainEnglishErrors(t *testing.T) {
+	dir := t.TempDir()
+
+	if _, err := readCappedFile(filepath.Join(dir, "missing.txt")); err == nil || !strings.Contains(err.Error(), "doesn't exist") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := readCappedFile(dir); err == nil || !strings.Contains(err.Error(), "isn't a regular file") {
+		t.Fatalf("%v", err)
+	}
+
+	big := filepath.Join(dir, "big.txt")
+	if err := os.WriteFile(big, make([]byte, MaxMessageBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readCappedFile(big); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("%v", err)
+	}
+
+	bad := filepath.Join(dir, "bad.txt")
+	if err := os.WriteFile(bad, []byte{0xff, 0xfe, 0x00}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readCappedFile(bad); err == nil || !strings.Contains(err.Error(), "valid UTF-8") {
+		t.Fatalf("%v", err)
+	}
+
+	good := filepath.Join(dir, "good.txt")
+	writeFile(t, good, "Plain words.")
+	text, err := readCappedFile(good)
+	if err != nil || text != "Plain words." {
+		t.Fatalf("%v %q", err, text)
+	}
+}
+
+// phraseWant builds byline_check's own "phrase" field the way its
+// Handler does, from draft directly -- jsonRoundTrip alone would turn a
+// clean (nil) []lint.Violation into JSON null instead of [], the same
+// reason lintTool's own Handler converts it.
+func phraseWant(t *testing.T, draft string) map[string]any {
+	t.Helper()
+	set, _, _ := currentRules()
+	violations := lint.Run(set, draft)
+	if len(violations) == 0 {
+		return map[string]any{"clean": true, "violations": []any{}}
+	}
+	return map[string]any{"clean": false, "violations": jsonRoundTrip(t, violations)}
+}
+
+func TestCheckTool_MatchesDraftcheckTool_NoSources(t *testing.T) {
+	setupHome(t)
+	s := NewServer()
+	draft := testdata(t, "draftcheck/pass_draft.txt")
+	spec := jsonObj(t, testdata(t, "draftcheck/pass_spec.json"))
+	draftPath := filepath.Join(t.TempDir(), "draft.txt")
+	writeFile(t, draftPath, draft)
+
+	dcOut, dcErr, _ := callTool(t, NewServer(), "byline_draftcheck", map[string]any{"draft": draft, "spec": spec})
+	if dcErr {
+		t.Fatal(dcOut)
+	}
+
+	out, isErr, _ := callTool(t, s, "byline_check", map[string]any{"draft_path": draftPath, "spec": spec})
+	if isErr {
+		t.Fatal(out)
+	}
+	want(t, out["pass"], dcOut["pass"])
+	want(t, out["receipt_written"], dcOut["receipt_written"])
+	want(t, out["words"], dcOut["words"])
+	want(t, out["facts"], map[string]any{"skipped": "no sources given"})
+	want(t, out["phrase"], phraseWant(t, draft))
+	structure, ok := out["structure"].(map[string]any)
+	if !ok {
+		t.Fatalf("no structure object: %v", out)
+	}
+	want(t, structure["pass"], dcOut["pass"])
+	want(t, structure["checks"], dcOut["checks"])
+}
+
+// TestCheckTool_ReceiptWrittenOnPass is byline_draftcheck's own
+// TestDraftcheckTool_ReceiptOnlyOnPass, for byline_check: a failing spec
+// writes no receipt, a passing one writes exactly one.
+func TestCheckTool_ReceiptWrittenOnPass(t *testing.T) {
+	setupHome(t)
+	s := NewServer()
+	draftPath := filepath.Join(t.TempDir(), "draft.txt")
+	writeFile(t, draftPath, testdata(t, "draftcheck/pass_draft.txt"))
+
+	out, _, _ := callTool(t, s, "byline_check", map[string]any{"draft_path": draftPath, "spec": jsonObj(t, testdata(t, "draftcheck/fail_spec.json"))})
+	want(t, out["pass"], false)
+	want(t, out["receipt_written"], false)
+	want(t, len(glob(t, filepath.Join(paths.ReceiptsDir(), "*"))), 0)
+
+	out, _, _ = callTool(t, s, "byline_check", map[string]any{"draft_path": draftPath, "spec": jsonObj(t, testdata(t, "draftcheck/pass_spec.json"))})
+	want(t, out["pass"], true)
+	want(t, out["receipt_written"], true)
+	want(t, len(glob(t, filepath.Join(paths.ReceiptsDir(), "*"))), 1)
+}
+
+func TestCheckTool_WithSourcePaths_RunsFactCheck(t *testing.T) {
+	setupHome(t)
+	dir := t.TempDir()
+	draftPath := filepath.Join(dir, "draft.txt")
+	writeFile(t, draftPath, "Costs rose 40% in Q3.")
+	sourcePath := filepath.Join(dir, "source.txt")
+	writeFile(t, sourcePath, "Costs rose 4% in Q3.")
+
+	out, isErr, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path":   draftPath,
+		"spec":         map[string]any{"reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100},
+		"source_paths": []any{sourcePath},
+	})
+	if isErr {
+		t.Fatal(out)
+	}
+	set, _, _ := currentRules()
+	flags := factlint.Run(set, "Costs rose 40% in Q3.", "Costs rose 4% in Q3.")
+	if len(flags) == 0 {
+		t.Fatal("test setup assumption failed: want at least one fact flag")
+	}
+	want(t, out["facts"], map[string]any{"clean": false, "flags": jsonRoundTrip(t, flags)})
+}
+
+func TestCheckTool_MissingDraftFileIsPlainError(t *testing.T) {
+	setupHome(t)
+	_, isErr, text := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": filepath.Join(t.TempDir(), "missing.txt"),
+		"spec":       map[string]any{"reader": "Sam"},
+	})
+	if !isErr || !strings.Contains(text, "doesn't exist") {
+		t.Fatalf("%v %q", isErr, text)
+	}
+}
+
+func TestCheckTool_MissingSourceFileIsPlainError(t *testing.T) {
+	setupHome(t)
+	draftPath := filepath.Join(t.TempDir(), "draft.txt")
+	writeFile(t, draftPath, "Plain words.")
+	_, isErr, text := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path":   draftPath,
+		"spec":         map[string]any{"reader": "Sam"},
+		"source_paths": []any{filepath.Join(t.TempDir(), "missing-source.txt")},
+	})
+	if !isErr || !strings.Contains(text, "doesn't exist") {
+		t.Fatalf("%v %q", isErr, text)
+	}
+}
+
+func TestPlanCheckTool_MatchesPackagePassAndChecks(t *testing.T) {
+	setupHome(t)
+	spec := map[string]any{"reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100,
+		"sectionMap": map[string]any{"A": 1, "B": 2}}
+	out, isErr, _ := callTool(t, NewServer(), "byline_plan_check", map[string]any{"spec": spec})
+	if isErr {
+		t.Fatal(out)
+	}
+	specBytes := mustJSON(t, spec)
+	pass, checks, err := runPlanCheck(specBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, out["pass"], pass)
+	want(t, out["checks"], jsonRoundTrip(t, checksToJSON(checks)))
+}
+
+func TestPlanCheckTool_UnknownKindFails(t *testing.T) {
+	setupHome(t)
+	out, isErr, _ := callTool(t, NewServer(), "byline_plan_check", map[string]any{"spec": map[string]any{"kind": "poem"}})
+	if isErr {
+		t.Fatal(out)
+	}
+	want(t, out["pass"], false)
+}
+
+// TestPlanCheckTool_DocumentUnknownGenreFails exercises the document-kind
+// path at the MCP layer without naming any real genre: an unknown genre
+// name fails the same way regardless of which genres this copy ships.
+func TestPlanCheckTool_DocumentUnknownGenreFails(t *testing.T) {
+	setupHome(t)
+	out, isErr, _ := callTool(t, NewServer(), "byline_plan_check", map[string]any{"spec": map[string]any{
+		"kind": "document", "genre": "not-a-real-genre-xyz", "reader": "Sam",
+		"questions": []any{"q1", "q2"}, "budget": 100, "sectionMap": map[string]any{"A": 1, "B": 2},
+	}})
+	if isErr {
+		t.Fatal(out)
+	}
+	want(t, out["pass"], false)
+}
+
+func TestPlanCheckTool_NeverWritesAReceipt(t *testing.T) {
+	setupHome(t)
+	before := len(glob(t, filepath.Join(paths.ReceiptsDir(), "*")))
+	callTool(t, NewServer(), "byline_plan_check", map[string]any{"spec": map[string]any{
+		"reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100, "sectionMap": map[string]any{"A": 1, "B": 2},
+	}})
+	want(t, len(glob(t, filepath.Join(paths.ReceiptsDir(), "*"))), before)
+}
+
+// mustJSON marshals v, failing the test on error.
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// The person's own request, recorded by Byline's prompt hook (change 2),
+// counts as a real source: a reader named only in that request isn't an
+// invented name.
+func TestCheckTool_HookRecordedRequestCountsAsASource(t *testing.T) {
+	setupHome(t)
+	dir := t.TempDir()
+	draftPath := filepath.Join(dir, "draft.txt")
+	// "write this" echoes the recorded request below, so round 5 change
+	// 1's UNSOURCED_PAIRING sources the name too, not just UNSOURCED_PROPER_NOUN.
+	writeFile(t, draftPath, "Avery Example asked us to write this. Costs rose 4% in Q3.")
+	sourcePath := filepath.Join(dir, "source.txt")
+	writeFile(t, sourcePath, "Costs rose 4% in Q3.")
+	spec := map[string]any{"reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100}
+
+	without, _, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+	})
+	if without["facts"].(map[string]any)["clean"] != false {
+		t.Fatal("test setup assumption failed: the name should be flagged without the request")
+	}
+
+	gate.RecordPrompt("test-session", "Please write this for Avery Example.")
+
+	with, isErr, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+	})
+	if isErr || with["facts"].(map[string]any)["clean"] != true {
+		t.Fatal(with["facts"])
+	}
+}
+
+// A claim resting only on source_text -- the model's own notes, never a
+// real source -- is now flagged, tagged model_supplied, instead of
+// passing clean (W3: the model's own retelling can't launder an
+// unsupported claim past the fact check).
+func TestCheckTool_SourceTextOnlyClaimIsFlaggedModelSupplied(t *testing.T) {
+	setupHome(t)
+	dir := t.TempDir()
+	draftPath := filepath.Join(dir, "draft.txt")
+	writeFile(t, draftPath, "The rebate will be $82 a month.")
+	spec := map[string]any{"reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100}
+
+	out, isErr, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": draftPath, "spec": spec, "source_text": "Rebate: $82 a month.",
+	})
+	if isErr {
+		t.Fatal(out)
+	}
+	facts := out["facts"].(map[string]any)
+	if facts["clean"] != false {
+		t.Fatal("a claim resting only on source_text must still be flagged", facts)
+	}
+	flags, _ := facts["flags"].([]any)
+	found := false
+	for _, fl := range flags {
+		f := fl.(map[string]any)
+		if f["val"] == "$82" && f["model_supplied"] == true {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("want a model_supplied flag for $82, got %v", flags)
+	}
+}
+
+// A figure the model's notes show as computed from other real numbers
+// passes clean -- SKILL.md's "do arithmetic in a tool" rule, not a claim
+// resting only on the model's say-so.
+func TestCheckTool_ComputedFigureInSourceTextIsNotFlagged(t *testing.T) {
+	setupHome(t)
+	dir := t.TempDir()
+	draftPath := filepath.Join(dir, "draft.txt")
+	writeFile(t, draftPath, "The new monthly cost is $42.")
+	spec := map[string]any{"reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100}
+
+	out, isErr, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": draftPath, "spec": spec,
+		"source_text": "Computed from the tool: $124 minus the $82 rebate.",
+	})
+	if isErr {
+		t.Fatal(out)
+	}
+	if facts := out["facts"].(map[string]any); facts["clean"] != true {
+		t.Fatalf("a figure the model's notes show as computed from other real numbers must pass clean, got %v", facts)
+	}
+}
+
+// On a document, fact findings come back as notes to review once.
+func TestCheckTool_DocumentFactFindingsAreNotesOnly(t *testing.T) {
+	setupHome(t)
+	dir := t.TempDir()
+	draftPath := filepath.Join(dir, "draft.txt")
+	writeFile(t, draftPath, "Costs rose 40% in Q3.")
+	sourcePath := filepath.Join(dir, "source.txt")
+	writeFile(t, sourcePath, "Costs rose 4% in Q3.")
+	for _, kind := range []string{"document", "message"} {
+		spec := map[string]any{"kind": kind, "reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100}
+		out, _, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+			"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+		})
+		_, notes := out["facts"].(map[string]any)["notes_only"]
+		if notes != (kind == "document") {
+			t.Fatalf("kind %s: notes_only present = %v", kind, notes)
+		}
 	}
 }

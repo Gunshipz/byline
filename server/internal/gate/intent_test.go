@@ -20,12 +20,12 @@ func TestDetectDraftIntent_Patterns(t *testing.T) {
 		"1on1 prep for tomorrow",
 		"prep me for the meeting with finance",
 		"DRAFT A REPLY",
-	}, copyDraftPrompts...) {
+	}, append(copyDraftPrompts, copyDocumentPrompts...)...) {
 		if !detectDraftIntent(p, nil) {
 			t.Errorf("%q: want a draft request", p)
 		}
 	}
-	for _, p := range []string{"", "what did the vendor say about the new accounts"} {
+	for _, p := range append([]string{"", "what did the vendor say about the new accounts"}, copyNonDocumentPrompts...) {
 		if detectDraftIntent(p, nil) {
 			t.Errorf("%q: want not a draft request", p)
 		}
@@ -33,11 +33,13 @@ func TestDetectDraftIntent_Patterns(t *testing.T) {
 }
 
 func TestDetectDraftIntent_SkipsComeFirst(t *testing.T) {
+	// copyFormalDocPrompts is the copy-specific example: each copy's own
+	// formalDocStyle names its own skills by name, so what skips here
+	// varies by copy. The two generic ones below test pipelineMeta, which
+	// is shared and copy-invariant.
 	for _, p := range append([]string{
 		"create a hook that forces you to use the humanizer before you draft a message",
 		"update settings.json so a draft message is checked",
-		"write a 6-pager on the filing archive",
-		"draft the PR FAQ announcement",
 	}, copyFormalDocPrompts...) {
 		if detectDraftIntent(p, nil) {
 			t.Errorf("%q: the skip must win", p)

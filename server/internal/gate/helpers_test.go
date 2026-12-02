@@ -64,6 +64,12 @@ const shortReal = "Some entirely unchecked reply copy about warehouse racking in
 // check can be exercised.
 func addReceipt(t *testing.T, text string, age time.Duration) {
 	t.Helper()
+	addReceiptKind(t, text, age, "")
+}
+
+// addReceiptKind is addReceipt for a receipt of the given spec kind.
+func addReceiptKind(t *testing.T, text string, age time.Duration, kind string) {
+	t.Helper()
 	dir := t.TempDir()
 	draft := filepath.Join(dir, "draft.md")
 	spec := filepath.Join(dir, "spec.json")
@@ -74,7 +80,7 @@ func addReceipt(t *testing.T, text string, age time.Duration) {
 		t.Fatal(err)
 	}
 	when := time.Now().Add(-age)
-	receiptPath, err := draftcheck.WriteReceipt(draft, spec, text, when)
+	receiptPath, err := draftcheck.WriteReceipt(draft, spec, text, kind, when)
 	if err != nil {
 		t.Fatal(err)
 	}
