@@ -131,6 +131,17 @@ server/internal/version/version_test.go
 server/scripts/build.sh
 server/testpackaging/docs_test.go
 server/testpackaging/launcher_test.go
+server/internal/genres/genres.go
+server/internal/genres/normalize.go
+server/internal/genres/genres_test.go
+server/internal/genres/normalize_test.go
+server/internal/genres/testdata/valid/genres.json
+server/internal/draftcheck/document.go
+server/internal/draftcheck/document_test.go
+server/internal/draftcheck/plan.go
+server/internal/draftcheck/plan_test.go
+server/internal/gate/stop.go
+server/internal/gate/text_test.go
 skills/byline/references/patterns.md
 skills/byline/skill.json
 server/embed/skills/byline/skill.json

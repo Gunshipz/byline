@@ -42,5 +42,13 @@ var readTools = []string{"mcp__slack__conversations_search_messages", "mcp__clau
 // none.
 var copyDraftPrompts []string
 
+// copyDocumentPrompts arm the gate as a document request. This copy has
+// no document genres, so it has none.
+var copyDocumentPrompts []string
+
+// copyNonDocumentPrompts name a document type without a writing verb (or
+// with a non-writing verb like "review"), so they must not arm the gate.
+var copyNonDocumentPrompts = []string{"what is a post-mortem?", "review this design doc"}
+
 // copyFormalDocPrompts skip the gate through formalDocStyle.
 var copyFormalDocPrompts = []string{"draft a post-mortem follow-up", "write the design doc for the importer"}

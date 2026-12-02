@@ -21,6 +21,11 @@ var slackPostTools = map[string]bool{
 // none.
 var copyDraftPatterns []*regexp.Regexp
 
+// isDocumentRequest reports whether prompt asks for one of Byline's
+// document genres. This copy ships no genres, so document mode stays off
+// and no prompt is a document request.
+func isDocumentRequest(string) bool { return false }
+
 // formalDocStyle names long formal document types: a draft request naming
 // one of these skips the gate, because those documents get their own
 // writing process, not Byline's.
