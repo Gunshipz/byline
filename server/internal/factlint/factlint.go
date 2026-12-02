@@ -303,9 +303,20 @@ func normalizedNumberToken(tok string) string {
 // never merely share digits with a longer source number: that substring
 // bug let "41" pass against a source that only ever wrote "412", and
 // "472" pass against one that only ever wrote "2,472" (failure mode 6).
+//
+// numberRe's money alternative can swallow a sentence's own closing
+// punctuation along with the digits ("$4,500." when the source's
+// sentence ends there); that trailing punctuation is the sentence's,
+// not the figure's, so it's dropped here the same way parseDerivedNum
+// already does, or a source figure written at a sentence's end would
+// never match the same figure a draft restates mid-sentence (review
+// finding). The draft's own number keeps whatever trailing punctuation
+// it was written with -- a figure the draft itself glues to a full
+// stop still needs the source to write it the same way.
 func sourceNumberTokenSets(S string) (bare, exact map[string]bool) {
 	bare, exact = map[string]bool{}, map[string]bool{}
 	for _, m := range numberRe.FindAllString(S, -1) {
+		m = trailingPunctRe.ReplaceAllString(m, "")
 		bare[normalizedNumberToken(m)] = true
 		exact[norm(m)] = true
 	}
@@ -599,11 +610,16 @@ func figureLabelRun(s string, pos int) []string {
 // sourceLabelRuns collects every distinct non-empty label figureLabelRun
 // finds after each occurrence in S of a number matching bare or exact (the
 // same two readings check 1 uses to decide a draft number is sourced).
+// numberRe's money alternative can swallow a sentence's own closing
+// punctuation along with the digits ("$4,500."), the same gap
+// sourceNumberTokenSets strips before comparing; stripped here too, or a
+// source figure written at a sentence's end never matches bare/exact and
+// silently drops its own label (review finding).
 func sourceLabelRuns(S, bare, exact string) [][]string {
 	var runs [][]string
 	seen := map[string]bool{}
 	for _, loc := range numberRe.FindAllStringIndex(S, -1) {
-		m := S[loc[0]:loc[1]]
+		m := trailingPunctRe.ReplaceAllString(S[loc[0]:loc[1]], "")
 		if normalizedNumberToken(m) != bare && norm(m) != exact {
 			continue
 		}
@@ -623,13 +639,18 @@ func sourceLabelRuns(S, bare, exact string) [][]string {
 
 // hasWordIgnoringTrailingS reports whether lowerText holds word as a whole
 // word, treating word's singular and trailing-"s" plural form as the same
-// word either way.
+// word either way. A plain hasWholeWord scan, not a compiled regexp:
+// sentenceHasAnyRun calls this per run word inside check 8's loop over
+// every draft number, each re-scanning the whole source
+// (sourceLabelRuns) -- the same O(draftNums x sourceNums x labelWords)
+// regex-compile shape hasWholeWord was already introduced to avoid
+// elsewhere in this file (review finding).
 func hasWordIgnoringTrailingS(lowerText, word string) bool {
 	base := trailingSRe.ReplaceAllString(word, "")
 	if base == "" {
 		base = word
 	}
-	return regexp.MustCompile(`\b` + regexp.QuoteMeta(base) + `s?\b`).MatchString(lowerText)
+	return hasWholeWord(base, lowerText) || hasWholeWord(base+"s", lowerText)
 }
 
 // sentenceHasAnyRun reports whether sentence holds every word of at least
@@ -728,18 +749,50 @@ func Run(set *rules.Set, draft, source string) []Flag {
 	// for, but a different one, is a dropped-digit distortion numberRe's
 	// 2-digit floor never makes a checkable claim on its own ("3 sites"
 	// where the source says "37 sites"). Needs the noun to repeat; two
-	// counts of different nouns never collide.
+	// counts of different nouns never collide. A stop word right after a
+	// number ("5 of", "12 to") is never the noun being counted, so it's
+	// dropped here too, or an unrelated "<n> of ..." elsewhere in the
+	// source or draft would collide on "of" itself (review finding).
 	srcCountByNoun := map[string]map[string]bool{}
-	for _, m := range countNounRe.FindAllStringSubmatch(S, -1) {
-		noun := m[2]
+	for _, idx := range countNounRe.FindAllStringSubmatchIndex(S, -1) {
+		// A preceding '.', ',' or '$' means this number's own leading
+		// digits are the tail of a decimal, a grouped number or a
+		// money figure in the source, not a standalone count the
+		// source gives this noun -- the same guard singleDigitCountRe
+		// applies to the draft below (review finding).
+		if idx[2] > 0 {
+			switch S[idx[2]-1] {
+			case '.', ',', '$':
+				continue
+			}
+		}
+		noun := S[idx[4]:idx[5]]
+		if dateStopWords[noun] {
+			continue
+		}
 		if srcCountByNoun[noun] == nil {
 			srcCountByNoun[noun] = map[string]bool{}
 		}
-		srcCountByNoun[noun][normalizedNumberToken(m[1])] = true
+		srcCountByNoun[noun][normalizedNumberToken(S[idx[2]:idx[3]])] = true
 	}
+	lowerD := strings.ToLower(d)
 	seenDigitNoun := map[string]bool{}
-	for _, m := range singleDigitCountRe.FindAllStringSubmatch(strings.ToLower(d), -1) {
-		digit, noun := m[1], m[2]
+	for _, idx := range singleDigitCountRe.FindAllStringSubmatchIndex(lowerD, -1) {
+		// idx[0] is the match start, which is also the digit's position
+		// ([0-9] is one byte). A preceding '.', ',' or '$' means the
+		// digit is the tail of a decimal ("3.5"), a grouped number
+		// ("1,500"), or a money figure ("$5"), not a standalone count
+		// (review finding).
+		if idx[0] > 0 {
+			switch lowerD[idx[0]-1] {
+			case '.', ',', '$':
+				continue
+			}
+		}
+		digit, noun := lowerD[idx[2]:idx[3]], lowerD[idx[4]:idx[5]]
+		if dateStopWords[noun] {
+			continue
+		}
 		key := digit + " " + noun
 		if seenDigitNoun[key] {
 			continue
@@ -854,7 +907,11 @@ func Run(set *rules.Set, draft, source string) []Flag {
 	// 7. A relative-day word the draft copies verbatim from a matching
 	// source sentence is probably still dated to the source's own day, not
 	// today; a currency word with no matching source sentence behind it is
-	// likewise an unsupported claim that the status still holds.
+	// likewise an unsupported claim that the status still holds. One flag
+	// per draft sentence: the emitted Val is only the sentence excerpt, so
+	// deduping on phrase+sentence (review finding) let a sentence tripping
+	// two different phrases (a relative day and a currency word) come back
+	// as two identical-looking findings.
 	seenDate := map[string]bool{}
 	for _, ds := range textutil.SplitSentences(d) {
 		sentence := strings.TrimSpace(ds.Text)
@@ -862,24 +919,23 @@ func Run(set *rules.Set, draft, source string) []Flag {
 			continue
 		}
 		draftWords := dateContentWords(sentence)
-		flagOnce := func(phrase string) {
-			key := phrase + "\x00" + sentence
-			if seenDate[key] {
+		flagOnce := func() {
+			if seenDate[sentence] {
 				return
 			}
-			seenDate[key] = true
+			seenDate[sentence] = true
 			findings = append(findings, Flag{"COPIED_RELATIVE_DATE", textutil.Slice16(sentence, 0, 60)})
 		}
 		for _, phrase := range relativeDayPhrases {
 			re := relativeDayRes[phrase]
 			if re.MatchString(sentence) && hasMatchingSourceSentence(re, srcSentences, draftWords) {
-				flagOnce(phrase)
+				flagOnce()
 			}
 		}
 		for _, phrase := range currencyPhrases {
 			re := currencyRes[phrase]
 			if re.MatchString(sentence) && !hasMatchingSourceSentence(re, srcSentences, draftWords) {
-				flagOnce(phrase)
+				flagOnce()
 			}
 		}
 	}
@@ -971,10 +1027,40 @@ func Run(set *rules.Set, draft, source string) []Flag {
 	return findings
 }
 
+// isWordByte reports whether b is one of \b's own word-boundary bytes
+// (RE2's \b is ASCII-only: [0-9A-Za-z_]).
+func isWordByte(b byte) bool {
+	return b == '_' || (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+}
+
+// hasWholeWord reports whether word appears in text as a whole word
+// (the same boundary `\b`+word+`\b` would match), case-sensitive. A
+// plain scan, not a compiled regexp: hasCapWord and writtenLowercase
+// call this once per candidate word against every source sentence
+// (review finding: O(draftCapWords x sourceSentences) regex
+// compilations otherwise), and a scan needs no compile step at all.
+func hasWholeWord(word, text string) bool {
+	if word == "" {
+		return false
+	}
+	for i := 0; i+len(word) <= len(text); {
+		idx := strings.Index(text[i:], word)
+		if idx < 0 {
+			return false
+		}
+		start, end := i+idx, i+idx+len(word)
+		if (start == 0 || !isWordByte(text[start-1])) && (end == len(text) || !isWordByte(text[end])) {
+			return true
+		}
+		i = start + 1
+	}
+	return false
+}
+
 // hasCapWord reports whether word (kept at its own case) appears as a
 // whole word in text.
 func hasCapWord(word, text string) bool {
-	return regexp.MustCompile(`\b` + regexp.QuoteMeta(word) + `\b`).MatchString(text)
+	return hasWholeWord(word, text)
 }
 
 // removeWord returns words with every occurrence of w (lowercased) left out.
@@ -1141,8 +1227,7 @@ func writtenLowercase(word, draft, source string) bool {
 	if lw == word {
 		return false
 	}
-	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(lw) + `\b`)
-	return re.MatchString(draft) || re.MatchString(source)
+	return hasWholeWord(lw, draft) || hasWholeWord(lw, source)
 }
 
 // totalInSource reports whether total (a digit string or a number word,

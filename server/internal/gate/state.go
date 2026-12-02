@@ -222,6 +222,15 @@ func markDocumentPending(slug string) {
 	if slug == "" {
 		return
 	}
+	// A new document starts fresh: without this, the attempt and
+	// plan-attempt marks are safe either way (stop.go time-guards both
+	// against this new pendingAt), but outlineGraceUsed is a plain flag
+	// with no time of its own, so an earlier document's spent grace
+	// would otherwise block this one's own first, legitimate outline
+	// pause instead of granting it (review finding).
+	clearDocumentAttempt(slug)
+	clearDocumentPlanAttempt(slug)
+	clearOutlineGrace(slug)
 	writeStateFile(documentPendingFile(slug), []byte(fmt.Sprintf(`{"at":%q}`, time.Now().UTC().Format(documentPendingTimeFormat))))
 }
 
@@ -299,6 +308,95 @@ func clearDocumentAttempt(slug string) {
 	os.Remove(documentAttemptFile(slug))
 }
 
+// documentPlanAttemptFile names the mark that records this session has
+// called the plan check (only) about a document, with the time. Unlike
+// documentAttemptFile, a plan-check call never produces a matching
+// structure-check receipt, so stop.go tracks it separately: on its own
+// it earns one paused turn-end, not the usual false-arm clear (review
+// finding).
+func documentPlanAttemptFile(slug string) string {
+	return filepath.Join(paths.StateDir(), slug+".document-plan-attempt")
+}
+
+// markDocumentPlanAttempt records that this session itself just called
+// Byline's plan-check tool about a document, with the time. Does
+// nothing when slug is empty.
+func markDocumentPlanAttempt(slug string) {
+	if slug == "" {
+		return
+	}
+	writeStateFile(documentPlanAttemptFile(slug), []byte(fmt.Sprintf(`{"at":%q}`, time.Now().UTC().Format(documentPendingTimeFormat))))
+}
+
+// documentPlanAttemptAt reports the time markDocumentPlanAttempt(slug)
+// last ran, and whether it has (and not since reset or
+// clearDocumentPlanAttempt).
+func documentPlanAttemptAt(slug string) (time.Time, bool) {
+	if slug == "" {
+		return time.Time{}, false
+	}
+	b, err := os.ReadFile(documentPlanAttemptFile(slug))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var v struct {
+		At string `json:"at"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(documentPendingTimeFormat, v.At)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// clearDocumentPlanAttempt removes the plan-attempt mark: on reset, and
+// whenever stop.go clears the pending mark it belongs to.
+func clearDocumentPlanAttempt(slug string) {
+	if slug == "" {
+		return
+	}
+	os.Remove(documentPlanAttemptFile(slug))
+}
+
+// documentOutlineGraceFile names the mark that records stop.go has
+// already let one turn end on a plan-check-only attempt (the model
+// pausing after an outline, per documentStopReason). One grace per
+// pending document: a second plan-check pause without a real check in
+// between blocks like any other unmet attempt.
+func documentOutlineGraceFile(slug string) string {
+	return filepath.Join(paths.StateDir(), slug+".document-outline-grace")
+}
+
+// markOutlineGraceUsed records that this session's one plan-check pause
+// has been spent. Does nothing when slug is empty.
+func markOutlineGraceUsed(slug string) {
+	if slug == "" {
+		return
+	}
+	writeStateFile(documentOutlineGraceFile(slug), nil)
+}
+
+// outlineGraceUsed reports whether markOutlineGraceUsed(slug) has been
+// called and not since reset.
+func outlineGraceUsed(slug string) bool {
+	if slug == "" {
+		return false
+	}
+	return fileExists(documentOutlineGraceFile(slug))
+}
+
+// clearOutlineGrace removes the outline-grace mark: on reset, and
+// whenever stop.go clears the pending mark it belongs to.
+func clearOutlineGrace(slug string) {
+	if slug == "" {
+		return
+	}
+	os.Remove(documentOutlineGraceFile(slug))
+}
+
 // resetSession clears a session's armed mark, its pending-document mark
 // and its three read marks, on startup and clear.
 func resetSession(slug string) {
@@ -310,6 +408,8 @@ func resetSession(slug string) {
 	os.Remove(promptLogFile(slug))
 	clearDocumentPending(slug)
 	clearDocumentAttempt(slug)
+	clearDocumentPlanAttempt(slug)
+	clearOutlineGrace(slug)
 	for _, key := range []string{"brief", "profile", "exemplars"} {
 		os.Remove(readMarkFile(slug, key))
 	}
@@ -320,13 +420,16 @@ func resetSession(slug string) {
 // mark (slug+".read-"+key), a setup-offered file
 // (slug+".setup-offered"), a pending-document file
 // (slug+".document-pending"), a document-attempt file
-// (slug+".document-attempt"), or a prompt-log file (slug+promptLogSuffix).
-// pruneState touches only these, never another file something else in
-// Byline put in state/, such as rules-saved (M1).
+// (slug+".document-attempt"), a plan-attempt file
+// (slug+".document-plan-attempt"), an outline-grace file
+// (slug+".document-outline-grace"), or a prompt-log file
+// (slug+promptLogSuffix). pruneState touches only these, never another
+// file something else in Byline put in state/, such as rules-saved (M1).
 func isSessionMark(name string) bool {
 	return strings.HasSuffix(name, ".armed") || strings.Contains(name, ".read-") ||
 		strings.HasSuffix(name, ".setup-offered") || strings.HasSuffix(name, ".document-pending") ||
-		strings.HasSuffix(name, ".document-attempt") || strings.HasSuffix(name, promptLogSuffix)
+		strings.HasSuffix(name, ".document-attempt") || strings.HasSuffix(name, ".document-plan-attempt") ||
+		strings.HasSuffix(name, ".document-outline-grace") || strings.HasSuffix(name, promptLogSuffix)
 }
 
 // pruneDir removes every entry in dir older than maxAge for which

@@ -234,6 +234,134 @@ func TestRun_WrongFigureNoLongerPassesOnSharedDigits(t *testing.T) {
 	}
 }
 
+// Review finding (release 1.1.0): hasWholeWord replaced a
+// per-call regexp.MustCompile in hasCapWord/writtenLowercase; it must
+// still match only a whole word, same as \bword\b did.
+func TestHasWholeWord_MatchesOnlyWholeWord(t *testing.T) {
+	cases := []struct {
+		word, text string
+		want       bool
+	}{
+		{"Smith", "Ask Smith about it.", true},
+		{"Smith", "AgathaSmithsonian runs it.", false}, // substring, not a whole word
+		{"Smith", "Smith", true},                       // the whole text, no boundary bytes either side
+		{"Smith", "", false},
+		{"", "Smith", false},
+		{"11", "it covered 110 sites", false},
+		{"11", "it ended at 11.", true},
+	}
+	for _, c := range cases {
+		if got := hasWholeWord(c.word, c.text); got != c.want {
+			t.Errorf("hasWholeWord(%q, %q) = %v, want %v", c.word, c.text, got, c.want)
+		}
+	}
+}
+
+// Review finding (release 1.1.0 draft): hasWordIgnoringTrailingS
+// replaced a per-call regexp.MustCompile with hasWholeWord, the same
+// fix hasCapWord/writtenLowercase already got; it must still match the
+// word's trailing-s plural the same way `\bbases?\b` did.
+func TestHasWordIgnoringTrailingS_MatchesSingularAndPlural(t *testing.T) {
+	cases := []struct {
+		lowerText, word string
+		want            bool
+	}{
+		{"the base is set", "base", true},
+		{"the bases are loaded", "base", true},
+		{"the basesx is wrong", "base", false}, // not a whole word either way
+		{"nothing here", "base", false},
+	}
+	for _, c := range cases {
+		if got := hasWordIgnoringTrailingS(c.lowerText, c.word); got != c.want {
+			t.Errorf("hasWordIgnoringTrailingS(%q, %q) = %v, want %v", c.lowerText, c.word, got, c.want)
+		}
+	}
+}
+
+// Review finding (release 1.1.0): check 1b's noun capture must
+// skip a stop word, or two unrelated "<n> of ..." statements collide on
+// "of" itself and raise a false WRONG_COUNT.
+func TestRun_SingleDigitCountIgnoresStopWordNoun(t *testing.T) {
+	src := "5 of the teams finished early.\n"
+	draft := "3 of the regions finished early.\n"
+	for _, f := range Run(none, draft, src) {
+		if f.Type == "WRONG_COUNT" {
+			t.Fatalf("want no WRONG_COUNT on a stop-word noun, got %v", f)
+		}
+	}
+}
+
+// Review finding (release 1.1.0 draft): singleDigitCountRe's \b
+// only guards against a longer run of digits, not a preceding '.', ','
+// or '$', so a decimal's or a money figure's tail digit read as a
+// standalone count ("3.5 days" -> "5 days"; "$5 fee" -> "5 fee") and
+// could collide with an unrelated source count for the same noun.
+func TestRun_SingleDigitCountIgnoresDecimalAndMoneyTail(t *testing.T) {
+	cases := []struct {
+		name, src, draft string
+	}{
+		{"decimal", "The rollout took 12 days to finish.\n", "The extension added 3.5 days of buffer.\n"},
+		{"money", "There were 12 fee changes last quarter.\n", "An extra $5 fee was added to the invoice.\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, f := range Run(none, c.draft, c.src) {
+				if f.Type == "WRONG_COUNT" {
+					t.Fatalf("want no WRONG_COUNT, got %v", f)
+				}
+			}
+		})
+	}
+}
+
+// Review finding (release 1.1.0 draft, same class as the fix
+// above): countNounRe had no guard against a decimal tail in the
+// source itself, so "2.5 days" could seed srcCountByNoun["days"] with
+// a spurious "5", masking a real WRONG_COUNT against the source's own
+// separate, genuine count for that noun.
+func TestRun_CountNounReIgnoresDecimalTailInSource(t *testing.T) {
+	src := "The migration ran for 37 days. A 2.5 days outage followed.\n"
+	draft := "The migration ran for 5 days.\n"
+	found := false
+	for _, f := range Run(none, draft, src) {
+		if f.Type == "WRONG_COUNT" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("want WRONG_COUNT: source's real count for \"days\" is 37, not the spurious \"5\" from \"2.5\"")
+	}
+}
+
+// Review finding (release 1.1.0 draft): numberRe's money
+// alternative can swallow a source sentence's own closing full stop
+// along with the digits ("$4,500."); sourceNumberTokenSets must drop
+// that before comparing, or a source figure written at a sentence's
+// end never matches the same figure a draft restates mid-sentence.
+func TestRun_SourceTrailingPeriodOnMoneyDoesNotFalselyFlag(t *testing.T) {
+	src := "The vendor raised the price to $4,500."
+	draft := "The vendor raised the price to $4,500, effective immediately.\n"
+	for _, f := range Run(none, draft, src) {
+		if f.Type == "UNSOURCED_NUMBER" {
+			t.Fatalf("want no UNSOURCED_NUMBER: source's own figure is $4,500, just glued to the sentence's full stop: got %v", f)
+		}
+	}
+}
+
+// Review finding (release 1.1.0 draft): sourceLabelRuns had the
+// same trailing-punctuation gap the commit above fixed in
+// sourceNumberTokenSets, just not fixed here too -- a source figure
+// written at a sentence's end never matched bare/exact at all, so it
+// silently dropped its own label instead of registering it.
+func TestSourceLabelRuns_IgnoresTrailingPeriod(t *testing.T) {
+	S := norm("the cap is $4,500. vendor fees apply")
+	bare := normalizedNumberToken("$4,500")
+	exact := norm("$4,500")
+	if runs := sourceLabelRuns(S, bare, exact); len(runs) == 0 {
+		t.Fatal("want a label run even though the source figure ends a sentence")
+	}
+}
+
 // The right figures from the same source must still pass clean.
 func TestRun_RightFiguresStillPassAgainstSameSource(t *testing.T) {
 	src := "The project logged 2,472 hours across 412 sites. Only 37 sites are still open.\n"
@@ -270,6 +398,18 @@ func TestRun_UnsupportedCurrencyWordFlagged(t *testing.T) {
 	src := "The deal needs legal review before it can close.\n"
 	draft := "The deal is still pending legal review.\n"
 	want := []Flag{{"COPIED_RELATIVE_DATE", "The deal is still pending legal review."}}
+	if got := Run(none, draft, src); !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+}
+
+// Review finding (release 1.1.0): a sentence tripping both a
+// relative-day phrase and an unsupported currency word must come back
+// as one COPIED_RELATIVE_DATE finding, not two identical-looking ones.
+func TestRun_SentenceTrippingTwoDatePhrasesFlaggedOnce(t *testing.T) {
+	src := "The update for this weekend was confirmed Friday.\n"
+	draft := "The update is still pending this weekend.\n"
+	want := []Flag{{"COPIED_RELATIVE_DATE", "The update is still pending this weekend."}}
 	if got := Run(none, draft, src); !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}

@@ -841,6 +841,14 @@ var endingURLRe = regexp.MustCompile(`https?://\S+$`)
 // ":name:" emoji shortcode.
 var endingEmojiRe = regexp.MustCompile(`(?:[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]|:[a-z0-9_+-]+:)\s*$`)
 
+// endingTableRowRe matches a Markdown table row, which has no
+// sentence-ending full stop to give (review finding).
+var endingTableRowRe = regexp.MustCompile(`^\s*\|.*\|\s*$`)
+
+// endingHeadingRe matches a Markdown ATX heading line, which likewise
+// never ends in sentence punctuation (review finding).
+var endingHeadingRe = regexp.MustCompile(`^\s*#{1,6}\s+\S`)
+
 // lastNonBlankLine returns the last non-blank line of text, or "" when
 // text is entirely blank.
 func lastNonBlankLine(text string) string {
@@ -871,8 +879,9 @@ func isShortSingleSentenceBody(text string) bool {
 // non-blank line must end in '.', '?' or '!' (a closing quote, bracket or
 // '*' may follow), and its last word must not be one that leaves the
 // sentence reading as cut off. A list item, a line ending in a URL or an
-// emoji, and a one-sentence body under 15 words are exempt, since a short
-// reply, a bare link or a reaction naturally has no closing full stop.
+// emoji, a table row, a heading, and a one-sentence body under 15 words
+// are exempt, since a short reply, a bare link or a reaction naturally
+// has no closing full stop.
 func endingCheck(text string) Check {
 	const name = "ends on a finished sentence"
 	body := cutSignature(text, savedSignatureLines())
@@ -881,8 +890,8 @@ func endingCheck(text string) Check {
 	case line == "":
 		return Check{Name: name, Pass: true, Detail: []string{"nothing to check"}}
 	case endingListItemRe.MatchString(line), endingURLRe.MatchString(strings.TrimRight(line, " \t")),
-		endingEmojiRe.MatchString(line):
-		return Check{Name: name, Pass: true, Detail: []string{"ends in a list item, a link or an emoji"}}
+		endingEmojiRe.MatchString(line), endingTableRowRe.MatchString(line), endingHeadingRe.MatchString(line):
+		return Check{Name: name, Pass: true, Detail: []string{"ends in a list item, a link, an emoji, a table row or a heading"}}
 	case isShortSingleSentenceBody(body):
 		return Check{Name: name, Pass: true, Detail: []string{"a one-line reply keeps the sample messages' habit of dropping the full stop"}}
 	}

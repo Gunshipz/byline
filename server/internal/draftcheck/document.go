@@ -193,11 +193,15 @@ func checkDocument(text string, spec Spec, set *genres.Set) Result {
 
 	text = textutil.Normalize(text)
 	text = stripMeta(text)
-	paras := paragraphs(text)
 
 	// Code in a fenced block is blanked out (same length, so positions
 	// still line up with text) before looking for headings and bullets.
+	// killListCheck's own paragraphs are cut from this masked text too
+	// (not text): a cut name sitting inside an unrelated code example
+	// was never revived prose, and this is a hard check, same reason as
+	// lengthLimitsCheck, namedOwnersCheck and persuasionCheck.
 	masked := maskCodeFences(text)
+	paras := paragraphs(masked)
 	all := mdHeadings(masked)
 	top := topLevelHeadings(all, func(h string) bool { return isAppendixHeading(genre, h) })
 
@@ -212,9 +216,13 @@ func checkDocument(text string, spec Spec, set *genres.Set) Result {
 	if appendixIdx >= 0 {
 		bodyEnd = top[appendixIdx].start
 	}
-	body := text[:bodyEnd]
-	bodyWC := len(words(body))
 	maskedBody := masked[:bodyEnd]
+	// Word counts (the hard body and per-section limits, same as the
+	// advisory checks below) are taken from maskedBody, not body: fenced
+	// code isn't prose, and a code-heavy document shouldn't be able to
+	// trip its own length limit on code it isn't scored on elsewhere
+	// (review finding).
+	bodyWC := len(words(maskedBody))
 
 	var sectionHeaders []string
 	for _, h := range top {
@@ -234,18 +242,30 @@ func checkDocument(text string, spec Spec, set *genres.Set) Result {
 		budgetCheck(bodyWC, spec.Budget, "body words"),
 		readerQuestionsCheck(spec.Questions, 2, 10),
 		sectionsCheck(sectionHeaders, spec.Questions, spec.SectionMap),
-		persuasionCheck(text, intent),
+		// maskedBody, not text: persuasionCheck is a hard check, and a
+		// persuasion-sounding word inside a fenced code block or a quoted
+		// appendix excerpt shouldn't fail it, same reason lengthLimitsCheck
+		// and namedOwnersCheck read masked text (review finding).
+		persuasionCheck(maskedBody, intent),
 		requiredSectionsInOrderCheck(genre, top),
-		lengthLimitsCheck(text, genre, top, bodyWC),
+		lengthLimitsCheck(masked, genre, top, bodyWC),
 		noBulletsInNarrativeCheck(masked, genre, top),
-		namedOwnersCheck(text, top),
+		namedOwnersCheck(masked, top),
 		vagueWordsCheck(maskedBody, genre),
 		undefinedAcronymsCheck(maskedBody, set, genre),
 		longSentencesCheck(maskedBody, genre),
-		unreferencedAppendicesCheck(body, genre, top),
+		// maskedBody, not body: an "Appendix A" mention sitting only
+		// inside a fenced code example isn't a real cross-reference,
+		// same reason every other body-scoped check above reads masked
+		// text (review finding).
+		unreferencedAppendicesCheck(maskedBody, genre, top),
 	}
 	if genre.RequiresRecommendation {
-		checks = append(checks, recommendationCheck(genre, text, top))
+		// masked, not text: this is a hard check too, so an example
+		// recommend/propose word or hedge inside a fenced code block in
+		// Purpose or Proposal shouldn't decide it (same gap as the other
+		// hard checks above).
+		checks = append(checks, recommendationCheck(genre, masked, top))
 	}
 	return finishResult(spec.Reader, text, bodyWC, checks)
 }
@@ -318,8 +338,10 @@ func matchesSection(heading string, sec genres.Section) bool {
 
 // lengthLimitsCheck is hard check 2: the body word count at or under the
 // genre's maxBodyWords (when above 0), and every section with a maxWords
-// above 0 at or under its own cap.
-func lengthLimitsCheck(text string, genre *genres.Genre, top []mdHeading, bodyWC int) Check {
+// above 0 at or under its own cap. masked is the code-fence-blanked text
+// (checkDocument's own "masked", matching bodyWC and every advisory
+// check below), so fenced code never counts toward a length limit.
+func lengthLimitsCheck(masked string, genre *genres.Genre, top []mdHeading, bodyWC int) Check {
 	pass := true
 	var detail []string
 
@@ -343,7 +365,7 @@ func lengthLimitsCheck(text string, genre *genres.Genre, top []mdHeading, bodyWC
 		if idx == -1 {
 			continue
 		}
-		wc := sectionWords(text, top, idx)
+		wc := sectionWords(masked, top, idx)
 		line := fmt.Sprintf("%q: %d word(s)", sec.Name, wc)
 		if wc > sec.MaxWords {
 			pass = false
@@ -369,7 +391,10 @@ var placeholderOwnerRe = regexp.MustCompile(`(?i)\bTB[DC]\b|\bto be (?:confirmed
 // namedOwnersCheck is hard check 4: a Next Steps or Action Items
 // section's own content -- found the same way sectionWords finds a
 // section's content -- must never carry a placeholder in place of a
-// real, named owner or date.
+// real, named owner or date. text is the masked, code-fence-blanked
+// text (checkDocument's own "masked", matching every other hard check
+// here), so an example "TBD" inside a code block or quoted sample
+// can't trip this check (review finding).
 func namedOwnersCheck(text string, top []mdHeading) Check {
 	var hits []string
 	for i, h := range top {
@@ -417,13 +442,32 @@ func sectionNamed(genre *genres.Genre, name string) *genres.Section {
 	return nil
 }
 
-// holdsPlainRecommendation reports whether content has a sentence that
-// recommends or proposes something with none of recommendationHedgeRe's
-// words walking it back.
+// recommendationHedgePrefix returns the text from the start of the
+// clause holding byte position pos up to pos itself (the run after the
+// nearest ',' or ';' before pos, or the sentence's own start). Only a
+// hedge word there, between the subject and the recommend/propose verb,
+// walks back the recommendation itself. A hedge word elsewhere never
+// does: not in a different, comma-separated clause ("We recommend
+// Option A, not Option B" -- review finding), and not after the verb,
+// qualifying the recommended action instead ("We recommend no change",
+// "We recommend not delaying" -- review finding).
+func recommendationHedgePrefix(sentence string, pos int) string {
+	start := strings.LastIndex(sentence[:pos], ",")
+	if semi := strings.LastIndex(sentence[:pos], ";"); semi > start {
+		start = semi
+	}
+	return sentence[start+1 : pos]
+}
+
+// holdsPlainRecommendation reports whether content has a sentence with a
+// recommend/propose word whose clause carries none of
+// recommendationHedgeRe's words before that verb.
 func holdsPlainRecommendation(content string) bool {
 	for _, p := range textutil.SplitSentences(content) {
-		if recommendationStatedRe.MatchString(p.Text) && !recommendationHedgeRe.MatchString(p.Text) {
-			return true
+		for _, loc := range recommendationStatedRe.FindAllStringIndex(p.Text, -1) {
+			if !recommendationHedgeRe.MatchString(recommendationHedgePrefix(p.Text, loc[0])) {
+				return true
+			}
 		}
 	}
 	return false
@@ -643,11 +687,37 @@ func undefinedAcronymsCheck(body string, set *genres.Set, genre *genres.Genre) C
 
 func isHeadingLine(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "#") }
 
+// fenceMarker reports the character ('`' or '~') and run length of the
+// marker line starts with, when it has 3 or more; otherwise 0, 0.
+func fenceMarker(line string) (char byte, n int) {
+	if line == "" || (line[0] != '`' && line[0] != '~') {
+		return 0, 0
+	}
+	char = line[0]
+	for n < len(line) && line[n] == char {
+		n++
+	}
+	if n < 3 {
+		return 0, 0
+	}
+	return char, n
+}
+
 // maskCodeFences returns text with every fenced code block (``` or ~~~,
 // fences included) replaced by spaces, keeping line breaks and length.
+// A fence only closes on the same marker character as the one that
+// opened it, at least as long (CommonMark's own rule): otherwise a
+// ``` block holding its own ~~~ example line closed early, masking the
+// rest of the real code as prose for mdHeadings, noBulletsInNarrativeCheck
+// and the other hard checks that follow (review finding). A closing
+// fence also can't carry an info string -- only an opening one can -- so
+// a nested example line like "```bash" inside the block (same marker,
+// same or greater length, but with trailing text) can't close it either
+// (second review finding, same class).
 func maskCodeFences(text string) string {
 	b := []byte(text)
-	in := false
+	var openChar byte
+	var openLen int
 	start := 0
 	for start <= len(b) {
 		end := strings.IndexByte(text[start:], '\n')
@@ -657,14 +727,19 @@ func maskCodeFences(text string) string {
 			end += start
 		}
 		line := strings.TrimSpace(text[start:end])
-		fence := strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~")
-		if in || fence {
+		char, n := fenceMarker(line)
+		bare := n > 0 && n == len(line)
+		opens := openChar == 0 && n > 0
+		closes := openChar != 0 && char == openChar && n >= openLen && bare
+		if openChar != 0 || opens || closes {
 			for i := start; i < end; i++ {
 				b[i] = ' '
 			}
 		}
-		if fence {
-			in = !in
+		if opens {
+			openChar, openLen = char, n
+		} else if closes {
+			openChar, openLen = 0, 0
 		}
 		start = end + 1
 	}

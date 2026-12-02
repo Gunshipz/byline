@@ -213,6 +213,15 @@ func TestReadCappedFile_PlainEnglishErrors(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 
+	// Review finding (release 1.1.0): a hidden/bidi character must
+	// be rejected reading a file, the same as checkStringsIn already
+	// rejects one in an inline string argument.
+	hidden := filepath.Join(dir, "hidden.txt")
+	writeFile(t, hidden, "Plain words‮hidden‬.")
+	if _, err := readCappedFile(hidden); err == nil || !strings.Contains(err.Error(), "hidden character") {
+		t.Fatalf("%v", err)
+	}
+
 	good := filepath.Join(dir, "good.txt")
 	writeFile(t, good, "Plain words.")
 	text, err := readCappedFile(good)

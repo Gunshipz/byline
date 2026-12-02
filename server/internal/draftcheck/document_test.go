@@ -144,6 +144,69 @@ func TestCheckWith_DocumentKind_CodeFenceIgnored(t *testing.T) {
 	}
 }
 
+// Review finding (release 1.1.0): a ``` fence holding its own
+// ~~~ example line must not close early. The line after it ("- still
+// inside the fence") would read as a real narrative bullet if it did.
+func TestCheckWith_DocumentKind_MismatchedFenceMarkerDoesNotCloseEarly(t *testing.T) {
+	set := docGenre(nil)
+	text := "# Purpose\n\nThis memo asks for the budget.\n\n```\nexample output:\n~~~\n- still inside the fence\n```\n\n" +
+		"# Approach\n\nShip it in two steps.\n\n# Risks\n\nThe vendor could slip.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"},
+		SectionMap: docSectionMap("Purpose", 1, "Approach", 2, "Risks", 3)}
+	r := checkWith(text, spec, set)
+	if !r.Pass {
+		t.Fatalf("a nested ~~~ line inside a ``` fence must not close it early: %+v", r.Checks)
+	}
+}
+
+// Review finding (release 1.1.0 draft, same class as the
+// mismatched-marker fix above): CommonMark forbids an info string on a
+// closing fence, only an opening one may carry one, so a nested example
+// line like "```bash" inside a ``` block -- same marker, same or
+// greater length, but with trailing text -- must not close it either.
+func TestCheckWith_DocumentKind_FenceWithInfoStringCannotClose(t *testing.T) {
+	set := docGenre(nil)
+	text := "# Purpose\n\nThis memo asks for the budget.\n\n```\nexample:\n```bash\n- still inside the fence\n```\n\n" +
+		"# Approach\n\nShip it in two steps.\n\n# Risks\n\nThe vendor could slip.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"},
+		SectionMap: docSectionMap("Purpose", 1, "Approach", 2, "Risks", 3)}
+	r := checkWith(text, spec, set)
+	if !r.Pass {
+		t.Fatalf("a nested fence line carrying an info string must not close the outer fence early: %+v", r.Checks)
+	}
+}
+
+// Found during self-review (same masking gap the review findings on
+// this file caught elsewhere): a cut name sitting inside an unrelated
+// fenced code example must not read as revived content.
+func TestCheckWith_DocumentKind_KillListNameInCodeFenceNotRevived(t *testing.T) {
+	set := docGenre(nil)
+	text := "# Purpose\n\nThis memo asks for the budget.\n\n# Approach\n\n```\nvendor_id: Stonegate\n```\n\n" +
+		"# Risks\n\nThe vendor could slip.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"},
+		SectionMap: docSectionMap("Purpose", 1, "Approach", 2, "Risks", 3), KillList: []string{"Stonegate"}}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "cut content did not return"); !c.Pass {
+		t.Fatalf("want a cut name inside a code example to not count as revived: %v", c.Detail)
+	}
+}
+
+// Review finding (release 1.1.0): fenced code must not count
+// toward the hard body or section word limits either, the same as it's
+// already excluded from the advisory checks (vague words, acronyms,
+// long sentences).
+func TestCheckWith_DocumentKind_CodeFenceNotCountedTowardLengthLimits(t *testing.T) {
+	set := docGenre(func(g *genres.Genre) { g.MaxBodyWords = 20 })
+	text := "# Purpose\n\nThis memo asks for the budget.\n\n```\n" + strings.Repeat("row ", 60) + "\n```\n\n" +
+		"# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"},
+		SectionMap: docSectionMap("Purpose", 1, "Approach", 2, "Risks", 3)}
+	r := checkWith(text, spec, set)
+	if l := checkNamed(t, r, "within the genre's length limits"); !l.Pass {
+		t.Fatalf("60 words of fenced code must not count toward maxBodyWords: %v", l.Detail)
+	}
+}
+
 // An acronym spelled out in a heading is defined there.
 func TestCheckWith_DocumentKind_AcronymDefinedInHeading(t *testing.T) {
 	set := docGenre(nil)
@@ -266,6 +329,21 @@ func TestCheckWith_DocumentKind_ActionItemsUnassignedFails(t *testing.T) {
 	r := checkWith(text, spec, set)
 	if n := checkNamed(t, r, "next steps name a real owner"); n.Pass {
 		t.Fatal("want an unassigned owner in Action Items to fail")
+	}
+}
+
+// Review finding (release 1.1.0): a TBD inside a fenced code
+// example within Next Steps must not count -- it's a sample, not this
+// document's own next step. namedOwnersCheck now scans the masked text,
+// the same as every other hard check here.
+func TestCheckWith_DocumentKind_NextStepsCodeExampleTBDDoesNotCount(t *testing.T) {
+	set := docGenre(nil)
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it fast.\n\n# Risks\n\nThe vendor could slip.\n\n" +
+		"# Next Steps\n\nJordan signs the contract before 3 Dec.\n\n```\nOwner: TBD\n```\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	if n := checkNamed(t, r, "next steps name a real owner"); !n.Pass {
+		t.Fatalf("want a TBD inside a code example to not count: %v", n.Detail)
 	}
 }
 
@@ -457,6 +535,23 @@ func TestCheckWith_DocumentKind_UnreferencedAppendixAdvisory(t *testing.T) {
 	}
 }
 
+// Review finding (release 1.1.0 draft): unreferencedAppendicesCheck
+// was the one body-scoped check in checkDocument still reading unmasked
+// body, so an "Appendix A" mention sitting only inside a fenced code
+// example read as a real cross-reference and wrongly suppressed the
+// advisory.
+func TestCheckWith_DocumentKind_AppendixMentionInCodeFenceDoesNotCount(t *testing.T) {
+	set := docGenre(nil)
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n```\nsee Appendix A for an example\n```\n\n" +
+		"# Risks\n\nSmall risk.\n\n# Appendix A\n\nSupporting detail.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	a := checkNamed(t, r, "unreferenced appendices")
+	if a.Pass {
+		t.Fatalf("a mention only inside a fenced code example must not count as a real reference: %v", a.Detail)
+	}
+}
+
 func TestCheckWith_DocumentKind_ReferencedAppendixNotFlagged(t *testing.T) {
 	set := docGenre(nil)
 	text := "# Purpose\n\nSee Appendix A for the detail.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n\n" +
@@ -513,6 +608,60 @@ func TestCheckWith_DocumentKind_RecommendationHedgedFails(t *testing.T) {
 	}
 }
 
+// Review finding (release 1.1.0): a hedge word naming the
+// rejected alternative, in its own clause after the comma, must not walk
+// back the recommendation made before it.
+func TestCheckWith_DocumentKind_RecommendationNamingRejectedAlternativePasses(t *testing.T) {
+	set := docGenre(func(g *genres.Genre) {
+		g.RequiresRecommendation = true
+		g.Sections[1] = genres.Section{Name: "Proposal", Aliases: []string{"proposal"}, Required: true}
+	})
+	text := "# Purpose\n\nWe recommend Option A, not Option B.\n\n# Proposal\n\nWe recommend keeping all three sites, with no phased rollout.\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "recommends plainly"); !c.Pass {
+		t.Fatalf("want a hedge naming the rejected alternative, not the recommendation itself, to pass: %v", c.Detail)
+	}
+}
+
+// Review finding (release 1.1.0 draft): a hedge word after the
+// recommend/propose verb, in the same clause, qualifies the recommended
+// action rather than walking back the recommendation ("We recommend no
+// change", "We recommend not delaying the launch"), and must still
+// pass.
+func TestCheckWith_DocumentKind_RecommendationNegatingActionNotHedged(t *testing.T) {
+	set := docGenre(func(g *genres.Genre) {
+		g.RequiresRecommendation = true
+		g.Sections[1] = genres.Section{Name: "Proposal", Aliases: []string{"proposal"}, Required: true}
+	})
+	text := "# Purpose\n\nWe recommend no change to the current plan.\n\n# Proposal\n\nWe recommend not delaying the launch.\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "recommends plainly"); !c.Pass {
+		t.Fatalf("want a hedge word after the verb, qualifying the action, to pass: %v", c.Detail)
+	}
+}
+
+// Found during self-review (same masking gap as the other hard-check
+// findings on this file): a sample "We recommend ..." sentence sitting
+// inside a fenced code example must not count as this section's own
+// recommendation. The real prose here never recommends anything, so
+// the check must still fail.
+func TestCheckWith_DocumentKind_RecommendationInCodeFenceDoesNotCount(t *testing.T) {
+	set := docGenre(func(g *genres.Genre) {
+		g.RequiresRecommendation = true
+		g.Sections[1] = genres.Section{Name: "Proposal", Aliases: []string{"proposal"}, Required: true}
+	})
+	text := "# Purpose\n\nWe recommend moving the budget now.\n\n# Proposal\n\n" +
+		"We are reviewing options and have not finalized a choice.\n\n```\nexample: We recommend Option A\n```\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	c := checkNamed(t, r, "recommends plainly")
+	if c.Pass || !strings.Contains(strings.Join(c.Detail, "\n"), "Proposal") {
+		t.Fatalf("want a code-example recommendation to not satisfy Proposal's own: %v", c.Detail)
+	}
+}
+
 func TestCheckWith_DocumentKind_UnknownGenreFails(t *testing.T) {
 	set := docGenre(nil)
 	spec := Spec{Kind: "document", Genre: "nonexistent", Reader: "Jordan"}
@@ -546,6 +695,21 @@ func TestCheckWith_DocumentKind_DefaultIntentFromGenre(t *testing.T) {
 	p := checkNamed(t, r, "no persuasion architecture (intent: inform)")
 	if p.Pass {
 		t.Fatalf("want the genre's inform intent to catch persuasion language: %v", p.Detail)
+	}
+}
+
+// Review finding (release 1.1.0): a persuasion phrase quoted
+// inside a fenced code example must not fail this hard check -- the
+// same reason lengthLimitsCheck and namedOwnersCheck read masked text.
+func TestCheckWith_DocumentKind_PersuasionPhraseInCodeFenceDoesNotCount(t *testing.T) {
+	set := docGenre(func(g *genres.Genre) { g.Intent = "inform" })
+	text := "# Purpose\n\nShip the migration.\n\n# Approach\n\n```\nlog line: worth noting the cache was cold\n```\n\n" +
+		"# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	p := checkNamed(t, r, "no persuasion architecture (intent: inform)")
+	if !p.Pass {
+		t.Fatalf("want a persuasion phrase inside a code example to not count: %v", p.Detail)
 	}
 }
 
@@ -831,6 +995,25 @@ func TestCheckReply_EndingCheck_ListURLAndEmojiExempt(t *testing.T) {
 		"Jordan, two things are still open:\n\n- the budget sign-off\n- the venue confirmation\n",
 		"Jordan, the doc with the full breakdown is here: https://example.test/plan\n",
 		"Jordan, the plan is confirmed 🎉\n",
+	} {
+		r := checkWith(draft, spec, docGenre(nil))
+		e := checkNamed(t, r, "ends on a finished sentence")
+		if !e.Pass {
+			t.Fatalf("want this ending to be exempt: %q -> %v", draft, e.Detail)
+		}
+	}
+}
+
+// Review finding (release 1.1.0 draft): a message ending in a
+// Markdown table row or a heading has no sentence-ending punctuation
+// either, the same shape as a list item, a URL or an emoji. (A reply
+// can't carry this case: any heading already fails its own "no
+// headings in a reply" check.)
+func TestCheckMessage_EndingCheck_TableRowAndHeadingExempt(t *testing.T) {
+	spec := Spec{Kind: "message", Reader: "Jordan", Questions: []string{"is the plan confirmed"}}
+	for _, draft := range []string{
+		"Jordan, here's the breakdown:\n\n| Region | Count |\n| --- | --- |\n| East | 12 |\n",
+		"Jordan, quick update below.\n\n### Risks\n",
 	} {
 		r := checkWith(draft, spec, docGenre(nil))
 		e := checkNamed(t, r, "ends on a finished sentence")

@@ -96,13 +96,21 @@ func coreFS() fs.FS {
 // embed.sh run -- is not an error: it returns an empty Set, so a document
 // request falls back to a structured message.
 func Default() (*Set, error) {
-	if _, err := fs.Stat(coreFS(), "genres.json"); err != nil {
+	return loadOrEmpty(coreFS())
+}
+
+// loadOrEmpty is Default()'s own fallback logic, fsys taken as a
+// parameter so a test can exercise the no-file branch directly with a
+// fixture FS (genres_test.go) -- the embedded FS, once this copy ships
+// genres.json, can no longer reach it at all (review finding).
+func loadOrEmpty(fsys fs.FS) (*Set, error) {
+	if _, err := fs.Stat(fsys, "genres.json"); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return &Set{}, nil
 		}
 		return nil, err
 	}
-	return Load(coreFS())
+	return Load(fsys)
 }
 
 // SupportedFormat is the genres file format this binary reads. Bump it

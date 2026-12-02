@@ -9,7 +9,11 @@ import (
 // multi-level number such as "3.2", or a
 // single letter or a roman numeral up to xxxix ("a.", "iv.") followed by
 // a space, so a heading word like "Civil." or "E.g." keeps its letters.
-var leadingNumberRe = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]+)+\.?\s+|[0-9]+[.)]\s*|(?:[a-z]|x{0,3}(?:ix|iv|v?i{1,3}))[.)]\s+)`)
+// A bare tens run with no ones digit ("xx.", "xxx.") has no suffix for
+// the roman branch's mandatory ix/iv/v?i{1,3} group to match, so it's a
+// separate alternative here (review finding); "x." (ten) alone still
+// works only via the single-letter branch, unchanged.
+var leadingNumberRe = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]+)+\.?\s+|[0-9]+[.)]\s*|(?:[a-z]|x{0,3}(?:ix|iv|v?i{1,3})|x{2,3})[.)]\s+)`)
 
 // punctRe matches any punctuation other than "/", which the heading
 // normalizer keeps (so "Problem/Opportunity" stays one token).

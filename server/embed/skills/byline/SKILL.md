@@ -169,7 +169,7 @@ Trace every fact to its source as you write. Every figure, name, date, id and qu
 
 ### Step 4: Run the combined check on the file
 
-Call the combined check with the draft file's path, the plan, the paths of the source files, and the person's request as source text. It runs the phrase check, the fact check and the structure check together.
+Call the combined check with the draft file's path, the plan, and the paths of the source files. Byline's own record of the person's request is added as a source automatically; use source_text, if at all, only for your own supplementary notes, never to relay the person's request yourself. It runs the phrase check, the fact check and the structure check together.
 
 - **Structure:** if it fails, don't show the draft. For a document it also checks the type's required sections and their order, its length limits, and bullets in narrative sections. If the draft is over its length, the check says by how many words: cut that much in one pass.
 - **Phrases and facts:** fix each real finding. A finding your own trace already confirms (a total you worked out in a tool, a name the person gave you) needs no edit. For an unsourced link, state the facts next to each other at the source's strength ("keeping them costs $4,000 more", not "we cannot keep them"), or cut the link. For a name joined to something no source joins it to, cut the join or use the source's pairing. For an open item written as decided, use the source's status word.

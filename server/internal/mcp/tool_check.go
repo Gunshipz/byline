@@ -82,8 +82,13 @@ func draftcheckTool() Tool {
 // readCappedFile reads path the way byline_check's draft_path and
 // source_paths both do: a regular file, UTF-8, no larger than
 // MaxMessageBytes (the server's own per-message cap, so one file can
-// never carry more than a single JSON-RPC message itself could). Every
-// failure is a plain sentence naming path, never a raw os.PathError.
+// never carry more than a single JSON-RPC message itself could), and
+// carrying no hidden character -- the same check checkStringsIn already
+// runs on an inline string argument (byline_draftcheck's own "draft"),
+// so a drafted file can't clear the combined check and the send gate by
+// going through the file path instead of the string one (review
+// finding). Every failure is a plain sentence naming path, never a raw
+// os.PathError.
 func readCappedFile(path string) (string, error) {
 	info, err := os.Stat(path)
 	switch {
@@ -103,7 +108,11 @@ func readCappedFile(path string) (string, error) {
 	if !utf8.Valid(data) {
 		return "", fmt.Errorf("%s isn't valid UTF-8 text.", path)
 	}
-	return string(data), nil
+	text := string(data)
+	if r := hiddenChar(text); r != 0 {
+		return "", fmt.Errorf("%s holds a hidden character (U+%04X) that can disguise what it says. Remove it and try again.", path, r)
+	}
+	return text, nil
 }
 
 func checkTool() Tool {

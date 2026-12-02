@@ -12,6 +12,11 @@ Byline's helper comes inside the plugin. Each capability in SKILL.md's Tools tab
 |---|---|---|---|
 | `byline_status` | (none) | – | no arguments; reports whether Byline is set up and current, and anything wrong with its files |
 | `byline_brief` | (none) | – | no arguments; returns the brief, writing profile and sample messages |
+| `byline_plan_check` | `spec` | required | the plan object, checked on its own before any draft exists |
+| `byline_check` | `draft_path` | required | the path of the file holding the draft |
+| `byline_check` | `spec` | required | the plan object: kind, reader, questions, budget, section map, kill list |
+| `byline_check` | `source_paths` | optional | the paths of the source files the draft's facts come from; without them or `source_text` the fact check is skipped |
+| `byline_check` | `source_text` | optional | the person's own request, checked as a source alongside the files |
 | `byline_lint` | `text` | required | the text to check against banned strings and structural patterns |
 | `byline_factlint` | `draft` | required | the drafted text whose claims are being checked |
 | `byline_factlint` | `source` | required | the source material the draft's claims must trace back to |

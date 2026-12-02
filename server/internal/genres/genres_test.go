@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"byline/internal/rules"
 )
@@ -35,6 +36,22 @@ func TestDefault_NoEmbeddedFile_EmptySetNoError(t *testing.T) {
 	}
 	if len(set.Genres) != 0 {
 		t.Skip("rules/genres.json has been embedded since this test was written")
+	}
+}
+
+// Review finding (release 1.1.0): once this copy's embedded FS
+// actually ships genres.json, TestDefault_NoEmbeddedFile_EmptySetNoError
+// always takes the t.Skip branch above, so the no-file fallback itself
+// stops being exercised. loadOrEmpty takes fsys as a parameter for
+// exactly this reason: a fixture FS with no genres.json at all keeps the
+// fallback covered regardless of what the real embedded copy ships.
+func TestLoadOrEmpty_NoFile_EmptySetNoError(t *testing.T) {
+	set, err := loadOrEmpty(fstest.MapFS{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set == nil || len(set.Genres) != 0 {
+		t.Fatalf("%+v", set)
 	}
 }
 

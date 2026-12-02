@@ -2,6 +2,16 @@
 
 What changed in each version of Byline, in plain English.
 
+## 1.1.0 (1 Dec 2026)
+
+- Byline writes a short plan first and checks it before drafting, then drafts into a file and runs one combined check (phrases, facts and structure) on it. The voice check runs only when you ask.
+- Replies lead with what the reader needs first, give the reader's decision its own sentence right after, and number two or more asks with who and by when.
+- Every question or request in the message being answered gets an answer, and the check makes sure.
+- A settled answer is stated plainly; a status is dated to its source; a figure keeps the source's words for what it counts.
+- The fact check flags an unbacked cause or absolute claim, a name joined to a fact no source joins it to, and an open item written as decided. Whole numbers are matched as numbers.
+- A cut name stays cut, and chat replies end on a finished sentence.
+- Byline keeps a copy of what you type in each conversation in `~/.byline/state/`, so the combined check can read your own request. It stays on your machine, and a copy more than a week old is deleted when a new conversation starts.
+
 ## 1.0.5 (18 Nov 2026)
 
 - A post to a bot chat you've exempted goes through without an ask, even when Byline can't see its text.

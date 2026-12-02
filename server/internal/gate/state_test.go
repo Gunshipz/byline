@@ -70,6 +70,30 @@ func TestState_PruneRemovesOnlyOldFiles(t *testing.T) {
 	}
 }
 
+// Review finding (release 1.1.0 draft): isSessionMark wasn't
+// updated for the two new per-session marks the Stop-gate outline-pause
+// fix added, so pruneState would never remove them -- an old
+// plan-attempt or outline-grace mark would accumulate forever for any
+// session that ends without a /clear.
+func TestState_PruneRemovesOldPlanAttemptAndOutlineGrace(t *testing.T) {
+	newHome(t)
+	markDocumentPlanAttempt("old")
+	markOutlineGraceUsed("old")
+	when := time.Now().Add(-8 * 24 * time.Hour)
+	for _, f := range []string{documentPlanAttemptFile("old"), documentOutlineGraceFile("old")} {
+		if err := os.Chtimes(f, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneState(stateMaxAge)
+	if _, planned := documentPlanAttemptAt("old"); planned {
+		t.Fatal("prune must remove an old plan-attempt mark")
+	}
+	if outlineGraceUsed("old") {
+		t.Fatal("prune must remove an old outline-grace mark")
+	}
+}
+
 // TestState_PruneKeepsRulesSaved is M1: pruneState must remove only the
 // gate's own session marks (an ".armed" or a ".read-" file), never another
 // file something else in Byline put under state/, such as rules-saved.

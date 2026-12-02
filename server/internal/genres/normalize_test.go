@@ -22,6 +22,8 @@ func TestNormalizeHeading(t *testing.T) {
 		"3.2 Metrics":                 "metrics",
 		"1.5 Release":                 "release",
 		"2027 Goals":                  "2027 goals",
+		"xx. Scope":                   "scope",
+		"xxx. Timeline":               "timeline",
 	}
 	for in, want := range cases {
 		if got := NormalizeHeading(in); got != want {
