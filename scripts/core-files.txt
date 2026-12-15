@@ -32,7 +32,6 @@ server/internal/gate/helpers_test.go
 server/internal/gate/modes_test.go
 server/internal/gate/settings.go
 server/internal/gate/state.go
-server/internal/gate/state_test.go
 server/internal/gate/writing.go
 server/internal/lint/cli.go
 server/internal/lint/lint.go
@@ -45,7 +44,6 @@ server/internal/mcp/tool_log_test.go
 server/internal/mcp/tool_settings.go
 server/internal/mcp/tool_status.go
 server/internal/mcp/toolmode_test.go
-server/internal/mcp/tools_test.go
 server/internal/paths/paths.go
 server/internal/paths/paths_test.go
 server/internal/rules/brief.go
@@ -104,12 +102,10 @@ server/internal/content/rules_test.go
 server/internal/content/skill_test.go
 server/internal/evlog/evlog.go
 server/internal/gate/cases_test.go
-server/internal/gate/gate.go
 server/internal/gate/gate_log_test.go
 server/internal/gate/intent.go
 server/internal/gate/intent_test.go
 server/internal/gate/send.go
-server/internal/gate/send_test.go
 server/internal/gate/settings_test.go
 server/internal/gate/signature_test.go
 server/internal/gate/text.go
@@ -145,3 +141,6 @@ server/internal/gate/text_test.go
 skills/byline/references/patterns.md
 skills/byline/skill.json
 server/embed/skills/byline/skill.json
+# Left off since 1.4.1: gate.go, send_test.go, gate/state_test.go and
+# mcp/tools_test.go now name the private copy's other hosts. This copy
+# keeps its own versions, ported by hand at each release.
