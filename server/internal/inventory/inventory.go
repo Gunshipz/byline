@@ -121,7 +121,7 @@ func Collect(e Env) []Item {
 		e.Version = "unknown"
 	}
 	items := []Item{{Name: "this binary", Found: true, Path: e.Self, Version: e.Version}}
-	items = append(items, pluginItems(e.Home)...)
+	items = append(items, pluginItems(e)...)
 	items = append(items, voiceItems(e)...)
 	return items
 }
@@ -173,9 +173,14 @@ func skillItem(name, path string) Item {
 }
 
 // pluginItems reports every copy of the plugin Claude Code installed from
-// this repo's marketplace, one per version folder, oldest first.
-func pluginItems(home string) []Item {
-	pattern := filepath.Join(home, ".claude", "plugins", "cache", "byline", "byline", "*", skillRel())
+// this repo's marketplace, one per version folder, oldest first. Claude
+// Code keeps its folder at CLAUDE_CONFIG_DIR when that is set.
+func pluginItems(e Env) []Item {
+	cfg := filepath.Join(e.Home, ".claude")
+	if v := e.Getenv("CLAUDE_CONFIG_DIR"); v != "" {
+		cfg = v
+	}
+	pattern := filepath.Join(cfg, "plugins", "cache", "byline", "byline", "*", skillRel())
 	paths, _ := filepath.Glob(pattern)
 	sort.Strings(paths)
 	if len(paths) == 0 {

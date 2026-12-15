@@ -52,6 +52,32 @@ func TestCollect_PluginCopiesAndVoiceFiles(t *testing.T) {
 	}
 }
 
+func TestCollect_ClaudeConfigDir(t *testing.T) {
+	cfg := t.TempDir()
+	dir := filepath.Join(cfg, "plugins", "cache", "byline", "byline", "1.4.1", "skills", "byline")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "skill.json"), []byte(`{"version":"1.4.1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := func(k string) string {
+		if k == "CLAUDE_CONFIG_DIR" {
+			return cfg
+		}
+		return ""
+	}
+	for _, it := range Collect(Env{Getenv: env, Home: t.TempDir()}) {
+		if it.Name == "Claude Code plugin" {
+			if !it.Found || it.Version != "1.4.1" {
+				t.Fatalf("want the copy under CLAUDE_CONFIG_DIR, got %+v", it)
+			}
+			return
+		}
+	}
+	t.Fatal("no plugin item")
+}
+
 func TestCollect_NoPluginInstalled(t *testing.T) {
 	items := Collect(Env{Getenv: func(string) string { return "" }, Home: t.TempDir()})
 	for _, it := range items {
