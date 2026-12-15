@@ -120,8 +120,9 @@ echo "sync-core.sh: synced $skill_md's body from $src_repo@$ref"
 # --- rules/core-rules.json: 49 shared rules, this copy's own last 22 ---
 # One fixed rule for this file only, because a rule id is never changed or
 # reused: take the private copy's file, keep this copy's own rules whose id
-# doesn't appear in it (this copy's own 22-rule block), and fail if any
-# other rule differs between the two files. scripts/core-rules-shared.stamp.json
+# doesn't appear in it (this copy's own 22-rule block), and fail if a
+# shared rule here no longer matches the last sync's stamp (a direct edit
+# here). scripts/core-rules-shared.stamp.json
 # holds the 49 shared rules exactly as written, so a test can catch a direct
 # edit here instead of through this script.
 core_rules=rules/core-rules.json
@@ -143,16 +144,19 @@ with open(dst_path, encoding="utf-8") as f:
 
 shared_ids = {r["id"] for r in src["rules"] if not r["id"].startswith("BW")}
 src_shared = [r for r in src["rules"] if r["id"] in shared_ids]
-dst_shared = [r for r in dst["rules"] if r["id"] in shared_ids]
-if src_shared != dst_shared:
-	src_by_id = {r["id"]: r for r in src_shared}
-	dst_by_id = {r["id"]: r for r in dst_shared}
-	for rid in sorted(set(src_by_id) | set(dst_by_id)):
-		if src_by_id.get(rid) != dst_by_id.get(rid):
-			sys.stderr.write(f"sync-core.sh: {dst_path}: rule {rid} differs from the source\n")
+# A shared rule here must still match the last sync's stamp: a difference
+# means it was edited here directly instead of in the source. A rule the
+# source itself changed since that sync is taken from the source.
+with open(sys.argv[3], encoding="utf-8") as f:
+	stamp_by_id = {r["id"]: r for r in json.load(f)}
+dst_by_id = {r["id"]: r for r in dst["rules"]}
+edited = [rid for rid in stamp_by_id if dst_by_id.get(rid) != stamp_by_id[rid]]
+if edited:
+	for rid in edited:
+		sys.stderr.write(f"sync-core.sh: {dst_path}: rule {rid} was edited here, not in the source\n")
 	sys.exit(1)
 
-dst_own = [r for r in dst["rules"] if r["id"] not in shared_ids]
+dst_own = [r for r in dst["rules"] if r["id"] not in shared_ids and r["id"] not in stamp_by_id]
 merged = dict(src)
 merged["rules"] = src_shared + dst_own
 with open(dst_path, "w", encoding="utf-8") as f:
@@ -161,7 +165,7 @@ with open(sys.argv[3], "w", encoding="utf-8") as f:
 	f.write(json.dumps(src_shared, indent=2, ensure_ascii=False) + "\n")
 PYEOF
 if ! python3 -I "$work/.merge_core_rules.py" "$work/$core_rules" "$root/$core_rules" "$shared_stamp"; then
-	echo "sync-core.sh: $core_rules: the shared rules differ from the source, nothing written" >&2
+	echo "sync-core.sh: $core_rules: a shared rule was edited here, not in the source; nothing written" >&2
 	exit 1
 fi
 echo "sync-core.sh: synced $core_rules's shared rules from $src_repo@$ref"
