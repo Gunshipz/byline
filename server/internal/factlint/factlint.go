@@ -342,9 +342,10 @@ func norm(s string) string {
 	return wsRe.ReplaceAllString(s, " ")
 }
 
-// sigPattern builds the signature-region regexp for this person's
-// signature lines, plus the two generic "Manager," lines factlint.mjs:30
-// always recognizes.
+// sigPattern builds the regexp for the lines that can open this person's
+// signature region (Run keeps only a match that is a closing block), from
+// their signature lines plus the two generic "Manager," lines
+// factlint.mjs:30 always recognizes.
 func sigPattern(signatureLines []string) *regexp.Regexp {
 	alts := make([]string, 0, len(signatureLines)+2)
 	for _, l := range signatureLines {
@@ -653,14 +654,42 @@ func hasWordIgnoringTrailingS(lowerText, word string) bool {
 	return hasWholeWord(base, lowerText) || hasWholeWord(base+"s", lowerText)
 }
 
+// britishSpellingRes fold the usual British endings to their American form
+// (labour/labor, organise/organize, analyse/analyze, centre/center), so a
+// label the writer spells British still matches the source's American one,
+// and the other way round. Both sides are folded the same way. Two different
+// words can rarely fold to one (prise and prize), which can only hide a label
+// difference (a missed UNLABELLED_FIGURE note), never add a false one; that is
+// accepted rather than listing every British stem.
+// shortcut: these four endings only, add one when a real label needs it.
+var britishSpellingRes = []struct {
+	re *regexp.Regexp
+	to string
+}{
+	{regexp.MustCompile(`([a-z]{2})our(s|ed)?\b`), "${1}or${2}"},
+	{regexp.MustCompile(`([a-z]{2})is(e|es|ed|ing|ation|ations)\b`), "${1}iz${2}"},
+	{regexp.MustCompile(`([a-z])ys(e|es|ed|ing)\b`), "${1}yz${2}"},
+	{regexp.MustCompile(`tre(s)?\b`), "ter${1}"},
+}
+
+// foldSpelling returns s with every britishSpellingRes ending folded to its
+// American form. s must already be lower case.
+func foldSpelling(s string) string {
+	for _, f := range britishSpellingRes {
+		s = f.re.ReplaceAllString(s, f.to)
+	}
+	return s
+}
+
 // sentenceHasAnyRun reports whether sentence holds every word of at least
-// one of runs, ignoring each word's trailing "s".
+// one of runs, ignoring each word's trailing "s" and its British or
+// American spelling.
 func sentenceHasAnyRun(sentence string, runs [][]string) bool {
-	lower := strings.ToLower(sentence)
+	lower := foldSpelling(strings.ToLower(sentence))
 	for _, run := range runs {
 		ok := true
 		for _, w := range run {
-			if !hasWordIgnoringTrailingS(lower, w) {
+			if !hasWordIgnoringTrailingS(lower, foldSpelling(w)) {
 				ok = false
 				break
 			}
@@ -710,8 +739,14 @@ func Run(set *rules.Set, draft, source string) []Flag {
 		d = d[:loc[0]] + d[loc[1]:]
 	}
 	cut := len(d)
-	if loc := sigPattern(set.SignatureLines).FindStringIndex(d); loc != nil {
-		cut = loc[0]
+	// Only a real sign-off (textutil.ClosingBlock) starts the signature
+	// region. A byline under a title, or a sentence that starts with the
+	// writer's name, is body text and must not hide the fact checks after it.
+	for _, loc := range sigPattern(set.SignatureLines).FindAllStringIndex(d, -1) {
+		if textutil.ClosingBlock(d[loc[0]:], set.SignatureLines, set.Document) {
+			cut = loc[0]
+			break
+		}
 	}
 	// Gate finding I4: nothing but `dev split` produces signature_lines for
 	// anyone but the owner, so with none configured, also fall back to a
@@ -722,6 +757,7 @@ func Run(set *rules.Set, draft, source string) []Flag {
 			cut = i
 		}
 	}
+	uncut := d
 	d = d[:cut]
 
 	S := norm(src)
@@ -1024,8 +1060,70 @@ func Run(set *rules.Set, draft, source string) []Flag {
 		}
 	}
 
+	// 10. UNSOURCED_TASK (1.4 Task 8): a sentence giving a named person a
+	// dated task ("Morgan Ashby owns ... before December 15", "Owner:
+	// Morgan Ashby, before ...") that no source sentence gives them: none
+	// holds the name's last word plus 2 or more of the task's own words.
+	// Header and roster lines name everyone without giving anyone a task,
+	// so they don't count as source sentences here. It reads the draft
+	// before the signature cut, because a signature line like "Morgan"
+	// also starts "Morgan Ashby owns ..." and would cut the task off.
+	var taskSrc []textutil.Piece
+	for _, ln := range strings.Split(src, "\n") {
+		if !peopleLineRe.MatchString(ln) {
+			taskSrc = append(taskSrc, textutil.SplitSentences(ln)...)
+		}
+	}
+	for _, line := range strings.Split(uncut, "\n") {
+		for _, p := range textutil.SplitSentences(line) {
+			s := strings.TrimSpace(p.Text)
+			m := taskRe.FindStringSubmatch(s)
+			if m == nil {
+				continue
+			}
+			name, scope := m[2], s
+			if m[1] != "" {
+				// An Owner field's task and date are its whole list item
+				// ("Owner: <role>. Due: before ...").
+				name, scope = m[1], line
+			}
+			if !taskDateRe.MatchString(scope) {
+				continue
+			}
+			words := textutil.ContentWords(scope)
+			for _, w := range strings.Fields(strings.ToLower(name)) {
+				words = removeWord(words, w)
+			}
+			if pairingSourced(name[strings.LastIndexAny(name, " \t")+1:], words, taskSrc) {
+				continue
+			}
+			findings = append(findings, Flag{UnsourcedTask, fmt.Sprintf("%s: %s", name, textutil.Slice16(s, 0, 60))})
+		}
+	}
+
 	return findings
 }
+
+// UnsourcedTask is check 10's flag type. It is a note on documents only
+// (the mcp package drops it on replies and messages).
+const UnsourcedTask = "UNSOURCED_TASK"
+
+// taskRe finds a named person given a task: an Owner field, or a
+// two-word name followed by an owner verb. taskDateRe is the date cue the
+// same sentence must also carry. peopleLineRe is an email header line
+// that lists people, or a table row with no digit in it (a roster row).
+// shortcut: both patterns are loose on purpose. A bare "by" ("by email")
+// passes the date cue, and two capitalized words before an owner verb can be
+// a role or team ("Network Operations owns"). A loose match costs a note the
+// writer reads once on a document (never on a reply, never a failed check),
+// and the pairing test must still find no source; tuned on the release's 18
+// tasks and held out on 34 with 0 flags on 21 clean ones. Tighten to a real
+// date token and person names if saved drafts show these notes misfiring.
+var (
+	taskRe       = regexp.MustCompile(`\bOwners?\**:\**\s*([A-Z][a-zA-Z'-]+[ \t]+[A-Z][a-zA-Z'-]+)|\b([A-Z][a-zA-Z'-]+[ \t]+[A-Z][a-zA-Z'-]+)(?:,\s+who)?\s+(?:owns|will|obtains|works\s+with|asks|confirms|requests|is\s+to|is\s+going\s+to|to\s+[a-z])`)
+	taskDateRe   = regexp.MustCompile(`(?i)\b(?:by|before|due)\b`)
+	peopleLineRe = regexp.MustCompile(`^[ \t]*(?:(?:To|From|Cc|CC|Bcc|Attendees)[ \t]*:|\|[^0-9]*$)`)
+)
 
 // isWordByte reports whether b is one of \b's own word-boundary bytes
 // (RE2's \b is ASCII-only: [0-9A-Za-z_]).

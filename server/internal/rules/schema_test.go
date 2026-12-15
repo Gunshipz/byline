@@ -54,6 +54,8 @@ func TestValidateCore_Errors(t *testing.T) {
 		{func(c *Core) { c.Rules[0].Structural = "vibes" }, `rule "K1": unknown structural check "vibes"`},
 		{func(c *Core) { c.Rules[0].Strings = []string{""} }, `rule "K1": empty string`},
 		{func(c *Core) { c.Rules[0].Ban = "" }, `rule "K1": no ban`},
+		{func(c *Core) { c.Rules[0].Source = "bia-writing" }, `rule "K1": source "bia-writing" must look like name@commit`},
+		{func(c *Core) { c.Rules[0].Source = "bia-writing@HEAD" }, `rule "K1": source "bia-writing@HEAD" must look like name@commit`},
 		{func(c *Core) { c.Rules[0].ID = "K 1" }, `rule "K 1": id must be a letter followed by letters, digits, _ or -`},
 		{func(c *Core) { c.Rules[0].ID = "U1" }, `core rules: rule "U1": ids starting with U are kept for personal rules`},
 		{func(c *Core) { c.VoiceTarget = Object{{Key: "contractions", Value: json.RawMessage(`"x"`)}} },
@@ -91,5 +93,13 @@ func TestRepoCoreRules_IsValid(t *testing.T) {
 	c, err := LoadCore(os.DirFS("../../../rules"))
 	if err != nil || len(c.Families) != 6 {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestValidateCore_AcceptsSource(t *testing.T) {
+	c := synth(t)
+	c.Rules[0].Source = "bia-writing@128416e"
+	if err := ValidateCore(c); err != nil {
+		t.Fatal(err)
 	}
 }

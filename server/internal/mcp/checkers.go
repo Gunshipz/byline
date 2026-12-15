@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"byline/internal/draftcheck"
 	"byline/internal/factlint"
+	"byline/internal/genres"
 	"byline/internal/lint"
 	"byline/internal/paths"
 	"byline/internal/rules"
@@ -75,8 +77,50 @@ func runFactlintWithSource(set *rules.Set, draft, realSource, modelNotes string)
 	return factlint.RunWithSource(set, draft, realSource, modelNotes)
 }
 
+// dropMarkingFlags removes the fact check's unsourced-name flag for a
+// confidentiality marking this copy configures, when the spec's genre
+// carries it: the structure check asks for the mark there, so the fact
+// check mustn't call the same words an unsourced name. It matches the
+// whole flagged name only, so a longer name that merely contains the
+// marking is still flagged.
+func dropMarkingFlags(flags []factlint.SourcedFlag, spec any) []factlint.SourcedFlag {
+	m, _ := spec.(map[string]any)
+	name, _ := m["genre"].(string)
+	set, err := genres.Default()
+	if err != nil {
+		return flags
+	}
+	if g, ok := set.Lookup(name); !ok || !g.RequiresConfidentialityMarking {
+		return flags
+	}
+	var out []factlint.SourcedFlag
+	for _, f := range flags {
+		if f.Type == "UNSOURCED_PROPER_NOUN" && isMarking(f.Val, set.ConfidentialityMarkings) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func isMarking(val string, markings []string) bool {
+	v := strings.Join(strings.Fields(val), " ")
+	for _, m := range markings {
+		if m != "" && strings.EqualFold(v, strings.Join(strings.Fields(m), " ")) {
+			return true
+		}
+	}
+	return false
+}
+
 func runDraftcheck(draft string, spec []byte) (draftcheck.Result, error) {
 	return draftcheck.Run(draft, spec)
+}
+
+// runDraftcheckFor is runDraftcheck with the session to stamp on the
+// receipt and the open findings to record on it.
+func runDraftcheckFor(draft string, spec []byte, session string, findings []string) (draftcheck.Result, error) {
+	return draftcheck.RunWith(draft, spec, draftcheck.RunOptions{Session: session, Findings: findings})
 }
 
 func runPlanCheck(spec []byte) (bool, []draftcheck.Check, error) {

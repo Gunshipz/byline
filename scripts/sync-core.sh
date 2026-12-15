@@ -117,10 +117,10 @@ mv "$root/$skill_md.tmp" "$root/$skill_md"
 cp "$work/.skill-body" "$root/scripts/skill-body.stamp.md"
 echo "sync-core.sh: synced $skill_md's body from $src_repo@$ref"
 
-# --- rules/core-rules.json: 49 shared rules, this copy's own last 22 ---
+# --- rules/core-rules.json: the shared rules, then this copy's own W rules ---
 # One fixed rule for this file only, because a rule id is never changed or
 # reused: take the private copy's file, keep this copy's own rules whose id
-# doesn't appear in it (this copy's own 22-rule block), and fail if a
+# doesn't appear in it (this copy's own W rules), and fail if a
 # shared rule here no longer matches the last sync's stamp (a direct edit
 # here). scripts/core-rules-shared.stamp.json
 # holds the 49 shared rules exactly as written, so a test can catch a direct

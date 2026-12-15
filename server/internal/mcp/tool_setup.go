@@ -4,9 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"byline/internal/lint"
 	"byline/internal/paths"
 	"byline/internal/rules"
 	"byline/internal/state"
@@ -59,19 +63,13 @@ var mdBoldRe = regexp.MustCompile(`\*\*[^*\n]+\*\*`)
 // looksDrafted (the organic-sample filter) reports whether msg reads like
 // it was drafted by an assistant rather than typed by the person, so a
 // calibration corpus should leave it out: markdown structure (a list or
-// heading line, or any "**bold**"), or 2 or more distinct core phrase
-// rules tripped in this one message.
-func looksDrafted(msg string, set *rules.Set, coreIDs map[string]bool) bool {
-	if mdBoldRe.MatchString(msg) || mdStructureLineRe.MatchString(msg) {
-		return true
-	}
-	hitIDs := map[string]bool{}
-	for _, v := range runLint(set, msg) {
-		if v.String != "" && coreIDs[v.RuleID] {
-			hitIDs[v.RuleID] = true
-		}
-	}
-	return len(hitIDs) >= 2
+// heading line, or any "**bold**"). It does not count how many general
+// phrase rules a message trips: that is the evidence setup is measuring, so
+// a writer's own message with two of their phrases in it would be left out
+// and both phrases would stay banned. Setup step 7 asks the person about
+// each phrase instead.
+func looksDrafted(msg string) bool {
+	return mdBoldRe.MatchString(msg) || mdStructureLineRe.MatchString(msg)
 }
 
 // splitCorpusMessages splits corpus into its messages, on lines holding
@@ -123,9 +121,10 @@ func messageIndexByLine(corpus string) []int {
 // separators excluded), the voice_target baseline voice.Calibrate
 // derives from it, and every core string-rule hit are all measured on
 // kept alone, never on a left-out message. coreHits lists one entry per
-// distinct core rule+string that hits 2 or more distinct kept messages
-// (today's reason to switch it off) -- a single hit, in only 1 kept
-// message, is reported nowhere. personalHits lists every still-active
+// distinct core rule+string that hits at least 1 kept message (the
+// standing rule: never ban a word the person writes; the person is asked about
+// each phrase in setup step 7, which is what a second use used to guard
+// against). personalHits lists every still-active
 // personal rule kept hits, reported but never changed. err is the
 // three-messages sentence when kept doesn't hold at least 3 messages of
 // 40 or more words.
@@ -137,7 +136,7 @@ func measure(corpus string, set *rules.Set) (words int, target map[string]any, c
 
 	var keptMessages []string
 	for _, msg := range splitCorpusMessages(corpus) {
-		if looksDrafted(msg, set, coreIDs) {
+		if looksDrafted(msg) {
 			leftOut++
 			leftOutWords += len(strings.Fields(msg))
 			continue
@@ -151,8 +150,13 @@ func measure(corpus string, set *rules.Set) (words int, target map[string]any, c
 		return 0, nil, nil, nil, "", 0, 0, errors.New(needThreeMessagesMsg)
 	}
 	words = len(strings.Fields(messagesOnly(kept)))
+	if words < minSetupWords {
+		// Too little writing to say the person never uses a colon or a bracket.
+		delete(target, rules.VoiceKeyColonsAndBrackets)
+	}
 
-	violations := runLint(set, kept)
+	lintSet := withCoreBW36(set)
+	violations := runLint(lintSet, kept)
 	lineIdx := messageIndexByLine(kept)
 	type key struct{ id, s string }
 	var order []key
@@ -161,6 +165,13 @@ func measure(corpus string, set *rules.Set) (words int, target map[string]any, c
 	for _, v := range violations {
 		if v.String == "" {
 			continue // a structural hit, not a banned string
+		}
+		// BW36 is pooled separately, below: unlike every
+		// other core phrase rule, its strings are all one underlying
+		// fact (this writer spells British), not independent habits, so
+		// it isn't counted per literal string here.
+		if v.RuleID == bw36RuleID {
+			continue
 		}
 		if coreIDs[v.RuleID] {
 			k := key{v.RuleID, v.String}
@@ -181,11 +192,234 @@ func measure(corpus string, set *rules.Set) (words int, target map[string]any, c
 		}
 	}
 	for _, k := range order {
-		if n := len(msgSets[k]); n >= 2 {
+		if n := len(msgSets[k]); n >= 1 {
 			coreHits = append(coreHits, switchOff{RuleID: k.id, String: k.s, Count: n})
 		}
 	}
+	british := bw36PooledSwitchOff(violations, strings.Split(textutil.Normalize(kept), "\n"), lineIdx, activeBW36(lintSet))
+	if len(british) > 0 {
+		target[rules.VoiceKeySpelling] = britishSpellingLine
+		// only what is still on is a switch-off to report: an earlier setup's are done
+		stillOn := activeBW36(set)
+		for _, b := range british {
+			if slices.Contains(stillOn, b.String) {
+				coreHits = append(coreHits, b)
+			}
+		}
+	}
 	return words, target, coreHits, personalHits, kept, leftOut, leftOutWords, nil
+}
+
+// activeBW36 returns BW36's active strings, nil when the rule is off or retired.
+func activeBW36(set *rules.Set) []string {
+	for _, r := range set.Active() {
+		if r.ID == bw36RuleID {
+			return r.Strings
+		}
+	}
+	return nil
+}
+
+// withCoreBW36 returns set with BW36's core strings added back to its active
+// ones, so lint finds British spelling in a sample whatever an earlier setup
+// switched off. Without it, a writer setup already switched BW36 off for has no
+// active strings left to hit: a second setup reads them as American and drops
+// their Spelling line.
+func withCoreBW36(set *rules.Set) *rules.Set {
+	cp := *set
+	cp.Rules = slices.Clone(set.Rules)
+	for i, r := range cp.Rules {
+		if r.ID != bw36RuleID || r.Retired {
+			continue
+		}
+		cp.Rules[i].Strings = slices.Clone(r.Strings)
+		for _, c := range set.Core() {
+			if c.ID != bw36RuleID {
+				continue
+			}
+			for _, s := range c.Strings {
+				if !slices.ContainsFunc(cp.Rules[i].Strings, func(x string) bool { return strings.EqualFold(x, s) }) {
+					cp.Rules[i].Strings = append(cp.Rules[i].Strings, s)
+				}
+			}
+		}
+	}
+	return &cp
+}
+
+// britishSpellingLine is the brief's line for a writer whose own messages spell
+// British (research/voice-causes.md theme 3c): BW36 goes off for them, but a
+// source's American "harbor" still reaches the draft unless the brief says to
+// change it. A name or a quote keeps its source spelling. The example words are
+// made up: none appears in a retest task, so the retest doesn't partly measure
+// the example itself.
+// The range advice is here because the release test counts "N through N"
+// ranges in this writer's drafts and nothing else told the model to avoid them.
+// Its numbers are made up too: a range a retest task holds would let the test
+// measure the example, not the rule.
+const britishSpellingLine = `Spell the British way, as the person's own messages do (organise, favour, neighbour). Change a source's American spelling of an ordinary word ("harbor" becomes "harbour"), never a name or a quote. Write a range as "67 to 79", not "67 through 79".`
+
+// bw36RuleID is BW36, American spelling (the default):
+// the one core rule whose strings are all evidence of a single fact
+// about the writer -- they spell British -- rather than independent
+// phrase habits.
+const bw36RuleID = "W36"
+
+// bw36PooledSwitchOff pools BW36 hits: the general switch-off loop
+// above requires the *same* literal string to hit 2 or more kept
+// messages before silencing it, which is the right bar for an
+// independent phrase habit, but wrong for BW36 -- a British-spelling
+// writer who writes "colour" in one message and "centre" in another has
+// shown the same one fact twice, even though neither word repeats. This
+// pools every BW36 hit by which kept message it's in, and, once 2 or
+// more messages hit BW36 at all, switches the whole rule off: it returns
+// a switchOff for every string in all (the rule's active strings), the
+// ones that haven't turned up yet included, because the one fact is that
+// the writer spells British, and a form left banned would contradict it.
+//
+// lines is the corpus split on newlines, the same lines lineIdx indexes. A
+// hit that isn't the writer's own spelling is left out of the pool (see
+// bw36HitIsNotTheWriters), because a name used twice would otherwise make
+// every later reply British.
+func bw36PooledSwitchOff(violations []lint.Violation, lines []string, lineIdx []int, all []string) []switchOff {
+	msgs := map[int]bool{}
+	quotes := newCorpusQuotes(lines)
+	for _, v := range violations {
+		if v.RuleID != bw36RuleID || v.String == "" || bw36HitIsNotTheWriters(v, lines, quotes) {
+			continue
+		}
+		if v.Line-1 >= 0 && v.Line-1 < len(lineIdx) {
+			if mi := lineIdx[v.Line-1]; mi >= 0 {
+				msgs[mi] = true
+			}
+		}
+	}
+	if len(msgs) < 2 {
+		return nil
+	}
+	out := make([]switchOff, len(all))
+	for i, s := range all {
+		out[i] = switchOff{RuleID: bw36RuleID, String: s, Count: len(msgs)}
+	}
+	return out
+}
+
+// singleQuotedRe finds a single-quoted span, which may run onto the next line
+// (a quotation wrapped over a line break; a blank line ends it). The opening
+// quote must follow a non-letter and the closing one precede a non-letter,
+// and an apostrophe followed by a letter ("organisation's") stays inside the
+// span, so the apostrophe in "don't" or "writers'" never opens or closes one.
+// lint skips only double-quoted spans, so a quotation in single quotes reaches
+// BW36.
+const quoteBody = `(?:[^'\n]|'\p{L})+`
+
+var singleQuotedRe = regexp.MustCompile(`(?m)(?:^|[^\p{L}\p{N}])'(` + quoteBody + `(?:\n` + quoteBody + `)?)'(?:[^\p{L}\p{N}]|$)`)
+
+// curlySingleQuotes maps curly single quotes to straight ones, as lint does.
+var curlySingleQuotes = strings.NewReplacer("\u2018", "'", "\u2019", "'")
+
+// corpusQuotes is a corpus's single-quoted spans, found once for all of its
+// BW36 hits (finding them per hit took 41 s on a 46,000-word corpus).
+type corpusQuotes struct {
+	text   string  // the corpus with curly single quotes made straight
+	starts []int   // byte offset in text of each line
+	spans  [][]int // singleQuotedRe's matches in text
+}
+
+func newCorpusQuotes(lines []string) corpusQuotes {
+	q := corpusQuotes{text: curlySingleQuotes.Replace(strings.Join(lines, "\n")), starts: []int{0}}
+	for i, c := range q.text {
+		if c == '\n' {
+			q.starts = append(q.starts, i+1)
+		}
+	}
+	q.spans = singleQuotedRe.FindAllStringSubmatchIndex(q.text, -1)
+	return q
+}
+
+// bw36HitIsNotTheWriters reports whether a BW36 hit is a name, or words from
+// someone else, not the writer's own spelling: a match that starts with a
+// capital letter (a name such as "Harlow Centre"; a British writer's
+// sentence-opening "Colour" is lost too, which errs toward the American
+// default), a line that starts with ">" (a quoted reply), or a match that
+// sits only inside single quotes (pairing runs over the whole corpus, so a
+// quotation wrapped onto the next line counts). The test writer's lower-case
+// "colour" in their own sentence still counts.
+// shortcut: a quotation wrapped over two or more line breaks still counts, and
+// so does one with a plural possessive's apostrophe ("the teams' plan") inside
+// it; the person's yes in setup step 7 is the backstop.
+func bw36HitIsNotTheWriters(v lint.Violation, lines []string, q corpusQuotes) bool {
+	if r, _ := utf8.DecodeRuneInString(v.Match); unicode.IsUpper(r) {
+		return true
+	}
+	if v.Line-1 < 0 || v.Line-1 >= len(lines) {
+		return false
+	}
+	if strings.HasPrefix(strings.TrimSpace(lines[v.Line-1]), ">") {
+		return true
+	}
+	if v.Match == "" {
+		return false
+	}
+	start, end := q.starts[v.Line-1], len(q.text)
+	if v.Line < len(q.starts) {
+		end = q.starts[v.Line] - 1
+	}
+	occurrences := foldIndexes(q.text[start:end], v.Match)
+	for _, at := range occurrences {
+		inside := false
+		for _, sp := range q.spans {
+			if start+at[0] >= sp[2] && start+at[1] <= sp[3] {
+				inside = true
+			}
+		}
+		if !inside {
+			return false
+		}
+	}
+	return len(occurrences) > 0
+}
+
+// foldIndexes is the [start, end) byte offsets of each non-overlapping
+// occurrence of sub in s, ignoring case as a (?i) regexp does: two runes match
+// when one is in the other's unicode.SimpleFold set. It reads s in place, so
+// the offsets stay aligned with s (and with the quote spans found in it).
+// Lowering s first would not: U+0130 changes length when lowered, and the
+// Kelvin sign and the long s fold to k and s in a regexp but not under ToLower.
+func foldIndexes(s, sub string) [][2]int {
+	var out [][2]int
+	for i := 0; i < len(s); {
+		n := 0
+		for _, r := range sub {
+			sr, w := utf8.DecodeRuneInString(s[i+n:])
+			if w == 0 || !foldEqual(sr, r) {
+				n = 0
+				break
+			}
+			n += w
+		}
+		if n > 0 {
+			out = append(out, [2]int{i, i + n})
+			i += n
+			continue
+		}
+		_, w := utf8.DecodeRuneInString(s[i:])
+		i += w
+	}
+	return out
+}
+
+// foldEqual reports whether a and b are the same rune or case variants of it.
+func foldEqual(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	for r := unicode.SimpleFold(a); r != a; r = unicode.SimpleFold(r) {
+		if r == b {
+			return true
+		}
+	}
+	return false
 }
 
 // messagesOnly strips the --- separator lines from a calibration corpus,
@@ -395,6 +629,11 @@ func applySetupSave(doc map[string]any, target map[string]any, coreHits []switch
 	if vt == nil {
 		vt = map[string]any{}
 	}
+	// Setup owns these lines: a later save on samples that do use a colon or a
+	// bracket, or that don't spell British, must drop them, not keep the
+	// earlier ones.
+	delete(vt, rules.VoiceKeyColonsAndBrackets)
+	delete(vt, rules.VoiceKeySpelling)
 	for k, v := range target {
 		vt[k] = v
 	}
@@ -411,9 +650,14 @@ func applySetupSave(doc map[string]any, target map[string]any, coreHits []switch
 		if switchOffHasString(list, h.String) {
 			continue
 		}
+		reason := fmt.Sprintf("You write this yourself (found in your own messages at setup, %s).", today)
+		if h.RuleID == bw36RuleID {
+			// the whole rule goes, so most of its strings were never in the messages
+			reason = fmt.Sprintf("You spell British yourself (two or more of your messages used British spelling at setup, %s).", today)
+		}
 		list = append(list, map[string]any{
 			"string": h.String,
-			"reason": fmt.Sprintf("You write this yourself (found in your own messages at setup, %s).", today),
+			"reason": reason,
 		})
 		off[h.RuleID] = list
 		added = append(added, switchOffAdded{RuleID: h.RuleID, String: h.String})

@@ -44,16 +44,23 @@ type Genre struct {
 	Sources                []string  `json:"sources"`
 	Sections               []Section `json:"sections"`
 	RequiresRecommendation bool      `json:"requiresRecommendation"`
+	// RequiresConfidentialityMarking is set only for a genre whose own
+	// guide asks for the marking; every other genre skips that check.
+	RequiresConfidentialityMarking bool `json:"requiresConfidentialityMarking"`
 }
 
 // Set is the whole genres.json document: every genre Byline knows, plus
-// the shared page-to-words conversion and the acronyms every genre allows
-// undefined.
+// the shared page-to-words conversion, the acronyms every genre allows
+// undefined, and the confidentiality markings a document is checked for.
+// ConfidentialityMarkings carries no default: the actual marking text is
+// company-specific wording, so it lives only in genres.json's own data,
+// never hardcoded in this shared package.
 type Set struct {
-	Format       int      `json:"format"`
-	WordsPerPage int      `json:"wordsPerPage"`
-	AcronymAllow []string `json:"acronymAllow"`
-	Genres       []Genre  `json:"genres"`
+	Format                  int      `json:"format"`
+	WordsPerPage            int      `json:"wordsPerPage"`
+	AcronymAllow            []string `json:"acronymAllow"`
+	ConfidentialityMarkings []string `json:"confidentialityMarkings"`
+	Genres                  []Genre  `json:"genres"`
 }
 
 // Parse decodes data as a Set. It does not validate.

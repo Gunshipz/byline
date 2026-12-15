@@ -175,6 +175,23 @@ func TestBrief_FullVoiceOrderAndUnknownKeyAppended(t *testing.T) {
 	}
 }
 
+// The colons-and-brackets line setup writes (voice-causes.md theme 3b) sits
+// right after the generic punctuation line, ahead of any other key the order
+// doesn't know about, so the two read together.
+func TestBrief_ColonsAndBracketsLineFollowsPunctuation(t *testing.T) {
+	s := synthSet(t)
+	s.voice = Object{
+		{Key: "zeta_custom", Value: json.RawMessage(`"Z."`)},
+		{Key: VoiceKeyColonsAndBrackets, Value: json.RawMessage(`"None."`)},
+		{Key: "punctuation", Value: json.RawMessage(`{"em_dash":"never"}`)},
+	}
+	got := Brief(s, "", "", "1.2.3", fixed)
+	want := "**Punctuation:** em_dash: never.\n**Colons and brackets:** None.\n**Zeta custom:** Z.\n"
+	if !strings.Contains(got, want) {
+		t.Fatalf("got:\n%s\nwant substring:\n%s", got, want)
+	}
+}
+
 // M7 (gate-p12-p5-review.md): a voice_target key starting with a
 // non-ASCII letter must get a valid, properly upper-cased label, not an
 // invalid UTF-8 byte from upper-casing only the key's first byte.

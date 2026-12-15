@@ -74,6 +74,11 @@ func LoadPersonalFile() (set *Set, warning string, err error) {
 	b, _ := os.ReadFile(paths.MyRulesPath()) // missing or unreadable: same as no personal file
 	b = bytes.TrimPrefix(b, utf8BOM)
 	if s, lerr := Load(b); lerr == nil {
+		for _, w := range s.Warnings {
+			if strings.HasPrefix(w, "team rules not applied") {
+				return s, w, nil
+			}
+		}
 		return s, "", nil
 	} else if len(b) > 0 {
 		warning = "my-rules.json isn't valid; using core rules only"

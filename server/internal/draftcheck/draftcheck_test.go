@@ -3,6 +3,7 @@ package draftcheck
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	bembed "byline/embed"
 	"byline/internal/paths"
 	"byline/internal/rules"
+	"byline/internal/textutil"
 )
 
 func TestMain(m *testing.M) {
@@ -75,7 +78,7 @@ func TestCheck_CleanAndRevived(t *testing.T) {
 	c := caseByName("clean draft passes")
 	r := check(c.Draft, c.Spec)
 	names := []string{"cut content did not return", "within word budget (350)", "reader questions declared (2-6)",
-		"sections map 1:1 to reader questions", "no persuasion architecture (intent: inform)", "ends on a finished sentence"}
+		"sections map 1:1 to reader questions", "no persuasion architecture (intent: inform)", "ends on a finished sentence", "long sentences"}
 	for i, ch := range r.Checks {
 		if ch.Name != names[i] || !ch.Pass {
 			t.Fatal(i, ch)
@@ -131,8 +134,8 @@ func TestRun_WritesReceiptOnPassOnly(t *testing.T) {
 	c := caseByName("clean draft passes")
 	r, err := Run(c.Draft, specJSON(c))
 	rec, raw := readReceipt(t, r.Receipt)
-	if err != nil || !r.Pass || filepath.Dir(r.Receipt) != paths.ReceiptsDir() || !reflect.DeepEqual(rec.Words, ContentWords(r.Text)) ||
-		rec.Draft != "" || !regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`).MatchString(rec.At) || !strings.HasPrefix(raw, `{"draft":`) {
+	if err != nil || !r.Pass || filepath.Dir(r.Receipt) != paths.ReceiptsDir() || !reflect.DeepEqual(rec.Words, textutil.ReceiptWords(r.Text)) || rec.Format != ReceiptFormat ||
+		rec.Draft != "" || !regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`).MatchString(rec.At) || !strings.HasPrefix(raw, `{"format":2,`) {
 		t.Fatal(err, raw)
 	}
 	fat := caseByName("catches over budget")
@@ -387,6 +390,29 @@ func TestAnswersStatedPlainlyCheck_HoldOffNoLongerHedge(t *testing.T) {
 	c := answersStatedPlainlyCheck("Let's hold off on the venue for now.", []string{"venue"})
 	if !c.Pass {
 		t.Fatal(c)
+	}
+}
+
+// The example SKILL.md gives for a call that waits on a missing figure
+// (voice-causes.md, theme 4) has to get past the decision and plain-answer
+// checks untouched, or the rule teaches a sentence the checks then mark as
+// hedged. It's read out of the shipped skill text so the two can't drift.
+func TestSkillMissingFigureExample_PassesDecisionAndHedgeChecks(t *testing.T) {
+	data, err := fs.ReadFile(bembed.Files, "skills/byline/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`never in a sentence of its own \("([^"]+)"\)`).FindSubmatch(data)
+	if m == nil {
+		t.Fatal("SKILL.md has no quoted example after \"never in a sentence of its own\"")
+	}
+	draft := "Hi Dana, " + string(m[1]) + "."
+	decision := "whether to stay with the current caterer"
+	if c := decisionCheck(draft, decision); !c.Pass || c.Advisory {
+		t.Fatalf("decision check flags the SKILL.md example: %+v", c)
+	}
+	if c := answersStatedPlainlyCheck(draft, []string{decision}); !c.Pass {
+		t.Fatalf("plain-answer check flags the SKILL.md example: %+v", c)
 	}
 }
 

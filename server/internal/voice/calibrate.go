@@ -2,9 +2,11 @@ package voice
 
 import (
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 
+	"byline/internal/rules"
 	"byline/internal/textutil"
 )
 
@@ -35,7 +37,88 @@ func Calibrate(corpus string) map[string]any {
 		hi := textutil.ToFixed(percentile(vals, 90)*1.1, 2)
 		baseline[sm.Key] = map[string]any{"lo": lo, "hi": hi}
 	}
-	return map[string]any{"baseline": baseline}
+	target := map[string]any{"baseline": baseline}
+	if !usesColonOrBracket(corpus) {
+		target[rules.VoiceKeyColonsAndBrackets] = noColonsOrBracketsLine
+	}
+	return target
+}
+
+// noColonsOrBracketsLine is the brief's line for a writer whose own messages
+// hold no colon and no bracket (research/voice-causes.md theme 3b): the
+// brief's generic punctuation defaults let a colon or a bracketed aside
+// through, and copying a source's bracket or labelling a line with a colon is
+// a tell for this writer. The caveat goes in a clause so it stays next to its
+// figure.
+const noColonsOrBracketsLine = `No colons and no brackets in a reply body, because none of the person's own messages has one. Give a caveat as a clause ("but that covers the first month only"), never in brackets.`
+
+var (
+	// emojiCodeRe is a Slack ":emoji:" code, dropped before colons are counted.
+	emojiCodeRe = regexp.MustCompile(`:[A-Za-z0-9_+\-]+:`)
+	// colonRe is a colon used as punctuation: followed by a space, the end of
+	// a line, a markdown or Slack label mark ("**Update:**", "_Note:_") or a
+	// closing quote, so a time ("10:30") or a link ("https://") isn't one.
+	colonRe   = regexp.MustCompile(`(?m):(?:[ \t*_"'\x{201D}\x{2019}]|$)`)
+	bracketRe = regexp.MustCompile(`[()\[\]]`)
+	// refDefRe is a markdown reference definition, "[1]: https://example.com":
+	// link plumbing like a header line, so its colon and brackets don't count.
+	// The target is a web or mail address only, so "[FYI]: <@U12345> ..." (a
+	// Slack tag) is still the writer's own bracket and colon.
+	refDefRe = regexp.MustCompile(`(?m)^[ \t]*\[([^\]\n]+)\]:[ \t]*<?(?:https?://|mailto:)\S*\n?`)
+	// mdLinkRe is "[label](address)", the address a web or mail one, allowed one
+	// level of parentheses ("Harbour_(port)"). The label stays: "[label]" is
+	// the link's brackets, not the writer's. "[draft](v2)" is not a link.
+	mdLinkRe = regexp.MustCompile(`\[([^\]\n]*)\]\((?:https?://|mailto:)[^\s()]*(?:\([^\s()]*\)[^\s()]*)*\)`)
+	// refMarkRe is "[label]" or "[label][ref]", read only against the message's own definitions.
+	refMarkRe = regexp.MustCompile(`\[([^\]\n]*)\](?:\[([^\]\n]*)\])?`)
+	urlRe     = regexp.MustCompile(`https?://\S+`)
+)
+
+// withoutLinks drops the brackets and parentheses a link carries, so only the
+// ones the writer typed as punctuation are left: a "[label](url)" keeps its
+// label; "[ref]" and "[label][ref]" count as a link only when the message
+// defines ref (defs, matched without regard to case, as markdown does); and a
+// URL goes whole, parentheses in it included (that also takes the url of a
+// Slack "<url|label>" or an HTML anchor).
+// shortcut: a link with a quoted title, a link to a relative path or an anchor,
+// or a footnote whose definition isn't a web or mail address, still counts as
+// brackets; the writer's own "(like this)" must still count.
+func withoutLinks(t string, defs [][]string) string {
+	defined := map[string]bool{}
+	for _, d := range defs {
+		defined[strings.ToLower(d[1])] = true
+	}
+	t = mdLinkRe.ReplaceAllString(t, "$1")
+	t = refMarkRe.ReplaceAllStringFunc(t, func(m string) string {
+		sm := refMarkRe.FindStringSubmatch(m)
+		switch {
+		case sm[2] != "" && defined[strings.ToLower(sm[2])]:
+			return sm[1]
+		case defined[strings.ToLower(sm[1])]:
+			return sm[1] + strings.TrimPrefix(m, "["+sm[1]+"]")
+		}
+		return m
+	})
+	return urlRe.ReplaceAllString(t, "")
+}
+
+// usesColonOrBracket reports whether any message in corpus holds a colon used
+// as punctuation or a round or square bracket, not counting a link's own (see
+// withoutLinks). It looks at every message, not only the 40-word ones Calibrate
+// measures, so one short message that uses either keeps the line out. Only the
+// header lines, the signature and reference-link definitions are cut:
+// stripPlumbing's bullets, headings and table rows are text the writer typed,
+// so a colon or bracket there counts.
+func usesColonOrBracket(corpus string) bool {
+	for _, msg := range splitMessages(corpus) {
+		t := emojiCodeRe.ReplaceAllString(cutSignature(nil, headerRe.ReplaceAllString(msg, "")), "")
+		defs := refDefRe.FindAllStringSubmatch(t, -1)
+		t = refDefRe.ReplaceAllString(t, "")
+		if colonRe.MatchString(t) || bracketRe.MatchString(withoutLinks(t, defs)) {
+			return true
+		}
+	}
+	return false
 }
 
 // qualifyingMessages splits corpus into its messages and measures the ones

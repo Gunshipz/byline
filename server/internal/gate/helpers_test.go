@@ -3,6 +3,7 @@ package gate
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 
 	"byline/internal/draftcheck"
 	"byline/internal/paths"
+	"byline/internal/textutil"
 )
 
 // Task 3.5's send and structure-check fixtures. person and bot are
@@ -70,6 +72,12 @@ func addReceipt(t *testing.T, text string, age time.Duration) {
 // addReceiptKind is addReceipt for a receipt of the given spec kind.
 func addReceiptKind(t *testing.T, text string, age time.Duration, kind string) {
 	t.Helper()
+	addReceiptFor(t, text, age, kind, "")
+}
+
+// addReceiptFor is addReceiptKind for a receipt written in session.
+func addReceiptFor(t *testing.T, text string, age time.Duration, kind, session string) {
+	t.Helper()
 	dir := t.TempDir()
 	draft := filepath.Join(dir, "draft.md")
 	spec := filepath.Join(dir, "spec.json")
@@ -80,11 +88,31 @@ func addReceiptKind(t *testing.T, text string, age time.Duration, kind string) {
 		t.Fatal(err)
 	}
 	when := time.Now().Add(-age)
-	receiptPath, err := draftcheck.WriteReceipt(draft, spec, text, kind, when)
+	receiptPath, err := draftcheck.WriteSessionReceipt(draft, spec, text, kind, session, nil, when)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(receiptPath, when, when); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// addOldReceipt writes a receipt the way an older build did: a format below
+// the current one, with the words an older build kept (no negations or
+// numbers) and, when session is empty, no session at all. 1.2.0 wrote
+// format 0 with no session.
+func addOldReceipt(t *testing.T, text string, format int, session string) {
+	t.Helper()
+	b, err := json.Marshal(draftcheck.Receipt{Format: format, Session: session, Draft: "d.md", Spec: "s.json",
+		At: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), Words: textutil.ContentWords(draftcheck.MessageText(text))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.ReceiptsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(paths.ReceiptsDir(), fmt.Sprintf("%d-old%d.json", time.Now().UnixMilli(), format))
+	if err := os.WriteFile(name, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

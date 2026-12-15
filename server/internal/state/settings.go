@@ -26,6 +26,13 @@ type Settings struct {
 	SendTools         []string `json:"send_tools"`
 	ExemptChannels    []string `json:"exempt_channels"`
 	ExtraDraftPhrases []string `json:"extra_draft_phrases"`
+	// ReviewDocuments, when true, makes every document get a second review
+	// in a clean context, without asking on each draft.
+	ReviewDocuments bool `json:"review_documents"`
+	// TeamRulesPath is a team rules file merged between the core and
+	// personal rules; BYLINE_TEAM_RULES overrides it. A relative path is
+	// read from the voice folder.
+	TeamRulesPath string `json:"team_rules_path"`
 }
 
 // DefaultSendTools is declared in copy_specific.go: the tools Byline's
@@ -74,6 +81,9 @@ func ValidateSettings(s Settings) error {
 			return fmt.Errorf("%q is over 200 characters.", p)
 		}
 	}
+	if len(s.TeamRulesPath) > 500 || strings.ContainsAny(s.TeamRulesPath, "\n\r") {
+		return errors.New("The team rules path isn't a file path.")
+	}
 	return nil
 }
 
@@ -115,6 +125,8 @@ func SaveSettings(patch map[string]any) (Settings, string, error) {
 		doc["send_tools"] = toAnySlice(s.SendTools)
 		doc["exempt_channels"] = toAnySlice(s.ExemptChannels)
 		doc["extra_draft_phrases"] = toAnySlice(s.ExtraDraftPhrases)
+		doc["review_documents"] = s.ReviewDocuments
+		doc["team_rules_path"] = s.TeamRulesPath
 		delete(doc, "telemetry") // I5: dropped entirely, never written back
 		data, err := encodeDoc(doc)
 		if err != nil {
@@ -217,6 +229,8 @@ func settingsFromDoc(doc map[string]any) Settings {
 	s.SendTools = expandSendTools(toStringSlice(doc["send_tools"]))
 	s.ExemptChannels = toStringSlice(doc["exempt_channels"])
 	s.ExtraDraftPhrases = toStringSlice(doc["extra_draft_phrases"])
+	s.ReviewDocuments, _ = doc["review_documents"].(bool)
+	s.TeamRulesPath, _ = doc["team_rules_path"].(string)
 	return s
 }
 

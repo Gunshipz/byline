@@ -88,6 +88,7 @@ func TestSkill_Sections(t *testing.T) {
 		"### polish",
 		"### check",
 		"### review",
+		"### fix",
 		"### flag",
 		"### setup",
 		"### update",
@@ -96,6 +97,7 @@ func TestSkill_Sections(t *testing.T) {
 		"### Step 2: Write the plan and check it before drafting",
 		"### Step 3: Draft to a file, polished as you write",
 		"### Step 4: Run the combined check on the file",
+		"## Clean-context review",
 		"## Before anything is sent",
 		"## What you hand back",
 		"## Why the steps are in this order",
@@ -359,6 +361,61 @@ func TestSkill_Step3FollowsSamplesOrderOnlyAfterLead(t *testing.T) {
 	step3 := section(t, body, "### Step 3: Draft to a file, polished as you write")
 	if !strings.Contains(step3, "Follow their order only after the lead.") {
 		t.Error("\"### Step 3\" doesn't say to follow the samples' order only after the lead")
+	}
+}
+
+// TestSkill_ReplyRuleKeepsMissingFigureInsideTheCall pins the reply rule's
+// missing-figure wording (voice-causes.md themes 1, 3e and 4): the figure
+// goes inside the sentence that gives the call or its reason, a call waiting
+// on it is the person's call for now, the first sentence has a subject and
+// never opens on the reader's name, and the ban on unsourced follow-ups stays
+// word for word.
+func TestSkill_ReplyRuleKeepsMissingFigureInsideTheCall(t *testing.T) {
+	skill := readFile(t, skillPath)
+	for _, want := range []string{
+		"say so inside the sentence that gives the call or its reason, with who the sources say supplies it, never in a sentence of its own",
+		"is the person's call for now, in their samples' frame, not a flat refusal or an instruction",
+		"Give it a subject before its figure",
+		"never open it on the reader's name",
+		"Never write a follow-up the person didn't state: no promise to chase, check or get back, and no date for when something will arrive unless a source gives one.",
+		// The example is made up; it must not come from a test task, or the
+		// retest would partly measure the example itself. Its missing item
+		// ("deposit") and the subject-before-figure example's figure (83)
+		// have no whole-word hit in the retest's 21 tasks (new6).
+		`("I would stay with the current caterer for now, because the new caterer has not quoted the deposit yet, and that figure has to come from Philippa")`,
+		// The subject-before-figure example is made up too (the first one used
+		// slack-40's noun and figure; the second shared 27 with slack-41 and
+		// email-48, and "setup fee" matched slack-40's missing fee rate).
+		`Give it a subject before its figure ("The Tulsa office returned 83 laptops", not "83 laptops returned")`,
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("SKILL.md reply rule lost %q", want)
+		}
+	}
+	for _, lifted := range []string{"Trevor", "Finance has not priced", "keep the original date", "Reno hub flagged", "34 trailers"} {
+		if strings.Contains(skill, lifted) {
+			t.Errorf("SKILL.md still carries %q, which was lifted from a test task", lifted)
+		}
+	}
+	if strings.Contains(skill, "and stop there") {
+		t.Error("SKILL.md still tells the writer to stop after naming a missing figure")
+	}
+}
+
+// TestSkill_AsksStayInProseForAWriterWhoNeverUsesAList pins voice-causes.md
+// theme 3a: a reply's asks go in a list only for a writer whose samples use
+// one; otherwise they stay in prose, each still naming who and by when. Neither
+// form names a deadline no source gives (the 3 Dec ruling on asks). The brief's
+// asks line says the same (rules_test.go).
+func TestSkill_AsksStayInProseForAWriterWhoNeverUsesAList(t *testing.T) {
+	skill := readFile(t, skillPath)
+	for _, want := range []string{
+		"In a reply or message, two or more asks go in a list with who and by when, where the request or a source gives a date; if the person's samples never use a list, the asks stay in prose, each still naming who and by when, where the request or a source gives a date.",
+		"or the next step with who and by when, where the request or a source gives a date.",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("SKILL.md lost %q", want)
+		}
 	}
 }
 

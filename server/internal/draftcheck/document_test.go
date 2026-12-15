@@ -44,6 +44,9 @@ func docGenre(tweak func(*genres.Genre)) *genres.Set {
 	return &genres.Set{Format: 1, Genres: []genres.Genre{g}}
 }
 
+// needsMarking makes the fixture genre one whose guide asks for the marking.
+func needsMarking(g *genres.Genre) { g.RequiresConfidentialityMarking = true }
+
 func checkNamed(t *testing.T, r Result, prefix string) Check {
 	t.Helper()
 	for _, c := range r.Checks {
@@ -261,6 +264,63 @@ func TestCheckWith_DocumentKind_MissingRequiredSection(t *testing.T) {
 	o := checkNamed(t, r, "required sections in order")
 	if o.Pass || !strings.Contains(strings.Join(o.Detail, "\n"), "Risks") {
 		t.Fatalf("want Risks reported missing: %v", o.Detail)
+	}
+}
+
+// A request that explicitly asks for no section
+// headings sets spec.NoHeadings, so a genre's required sections (which
+// this text, correctly, never marks with a heading) must not block the
+// document.
+func TestCheckWith_DocumentKind_NoHeadingsRequestedPassesMissingSections(t *testing.T) {
+	set := docGenre(nil)
+	text := "Why we need this. How we'll approach it. The main risk is the vendor's timeline."
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}, SectionMap: &rules.Object{}, NoHeadings: true}
+	r := checkWith(text, spec, set)
+	if o := checkNamed(t, r, "required sections in order"); !o.Pass {
+		t.Fatalf("want the order check to pass when no headings were requested: %v", o.Detail)
+	}
+}
+
+// The same conflict without NoHeadings set must still fail as before:
+// the override only fires when the person's own request asked for it.
+func TestCheckWith_DocumentKind_MissingSectionsStillFailWithoutNoHeadings(t *testing.T) {
+	set := docGenre(nil)
+	text := "Why we need this. How we'll approach it. The main risk is the vendor's timeline."
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}, SectionMap: &rules.Object{}}
+	r := checkWith(text, spec, set)
+	if o := checkNamed(t, r, "required sections in order"); o.Pass {
+		t.Fatal("want the order check to still fail when no-headings wasn't requested")
+	}
+}
+
+// NoHeadings also covers the recommendation check: with no Purpose or
+// Proposal heading to look the recommendation up by, it instead looks
+// for a plain recommendation anywhere in the body.
+func TestCheckWith_DocumentKind_NoHeadingsRecommendationFoundAnywherePasses(t *testing.T) {
+	set := docGenre(func(g *genres.Genre) {
+		g.RequiresRecommendation = true
+		g.Sections[1] = genres.Section{Name: "Proposal", Aliases: []string{"proposal"}, Required: true}
+	})
+	text := "This is the context. We recommend moving the budget now. That's the risk."
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}, SectionMap: &rules.Object{}, NoHeadings: true}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "recommends plainly"); !c.Pass {
+		t.Fatalf("want a plain recommendation anywhere in the body to pass: %v", c.Detail)
+	}
+}
+
+// NoHeadings doesn't waive the recommendation requirement itself: a
+// headingless document that never states one at all must still fail.
+func TestCheckWith_DocumentKind_NoHeadingsNoRecommendationFails(t *testing.T) {
+	set := docGenre(func(g *genres.Genre) {
+		g.RequiresRecommendation = true
+		g.Sections[1] = genres.Section{Name: "Proposal", Aliases: []string{"proposal"}, Required: true}
+	})
+	text := "This is the context. We are still reviewing the options. That's the risk."
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}, SectionMap: &rules.Object{}, NoHeadings: true}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "recommends plainly"); c.Pass {
+		t.Fatal("want a document with no stated recommendation anywhere to still fail")
 	}
 }
 
@@ -561,6 +621,103 @@ func TestCheckWith_DocumentKind_ReferencedAppendixNotFlagged(t *testing.T) {
 	a := checkNamed(t, r, "unreferenced appendices")
 	if !a.Pass {
 		t.Fatalf("a referenced appendix must not be flagged: %v", a.Detail)
+	}
+}
+
+func TestCheckWith_DocumentKind_NoDateAdvisory(t *testing.T) {
+	set := docGenre(nil)
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"},
+		SectionMap: docSectionMap("Purpose", 1, "Approach", 2, "Risks", 3)}
+	r := checkWith(text, spec, set)
+	d := checkNamed(t, r, "a date")
+	if !d.Advisory || d.Pass {
+		t.Fatalf("want a missing date flagged: %+v", d)
+	}
+	if !r.Pass {
+		t.Fatal("an advisory finding must never fail Result.Pass")
+	}
+}
+
+// Any of the common ways a document names a date -- ISO, numeric, or a
+// month name either order -- satisfies the check.
+func TestCheckWith_DocumentKind_DatePresentPasses(t *testing.T) {
+	for _, date := range []string{"2026-12-02", "12/2/2026", "December 2, 2026", "2 December 2026"} {
+		set := docGenre(nil)
+		text := "# Purpose\n\nWritten " + date + ".\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+		spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+		r := checkWith(text, spec, set)
+		if d := checkNamed(t, r, "a date"); !d.Pass {
+			t.Errorf("date %q: want it found, got %+v", date, d)
+		}
+	}
+}
+
+func TestCheckWith_DocumentKind_NoConfidentialityMarkingAdvisory(t *testing.T) {
+	set := docGenre(needsMarking)
+	set.ConfidentialityMarkings = []string{"Fixture Confidential"}
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"},
+		SectionMap: docSectionMap("Purpose", 1, "Approach", 2, "Risks", 3)}
+	r := checkWith(text, spec, set)
+	c := checkNamed(t, r, "a confidentiality marking")
+	if !c.Advisory || c.Pass {
+		t.Fatalf("want a missing confidentiality marking flagged: %+v", c)
+	}
+	if !r.Pass {
+		t.Fatal("an advisory finding must never fail Result.Pass")
+	}
+}
+
+func TestCheckWith_DocumentKind_ConfidentialityMarkingPresentPasses(t *testing.T) {
+	set := docGenre(needsMarking)
+	set.ConfidentialityMarkings = []string{"Fixture Confidential"}
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk. Fixture Confidential\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "a confidentiality marking"); !c.Pass {
+		t.Fatalf("want the marking found: %+v", c)
+	}
+}
+
+// Review finding: a multi-word marking's own internal whitespace must
+// match a line wrap or more than one space in the document, not only
+// the single literal space the marking string itself is written with.
+func TestCheckWith_DocumentKind_ConfidentialityMarkingAcrossLineWrapPasses(t *testing.T) {
+	set := docGenre(needsMarking)
+	set.ConfidentialityMarkings = []string{"Fixture Confidential"}
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n\nFixture\nConfidential\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "a confidentiality marking"); !c.Pass {
+		t.Fatalf("want the marking found across the line wrap: %+v", c)
+	}
+}
+
+// A copy with no confidentiality markings configured (the public copy, or
+// an older genres.json) passes outright: there's nothing to check for.
+func TestCheckWith_DocumentKind_NoConfidentialityMarkingsConfiguredPasses(t *testing.T) {
+	set := docGenre(needsMarking)
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	if c := checkNamed(t, r, "a confidentiality marking"); !c.Pass {
+		t.Fatalf("want it to pass when this copy configures none: %+v", c)
+	}
+}
+
+// A genre whose guide doesn't ask for the marking is never checked for it,
+// even when this copy configures one.
+func TestCheckWith_DocumentKind_MarkingNotRequiredSkipsCheck(t *testing.T) {
+	set := docGenre(nil)
+	set.ConfidentialityMarkings = []string{"Fixture Confidential"}
+	text := "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, set)
+	for _, n := range checkNames(r) {
+		if strings.HasPrefix(n, "a confidentiality marking") {
+			t.Fatalf("want no marking check when the genre doesn't ask for one, got %v", checkNames(r))
+		}
 	}
 }
 
@@ -1082,5 +1239,202 @@ func TestExcerptAround_KeepsRunesWhole(t *testing.T) {
 	start := strings.Index(body, "ACR")
 	if got := excerptAround(body, start, start+3); !utf8.ValidString(got) {
 		t.Fatalf("excerpt cut a character: %q", got)
+	}
+}
+
+// The long-sentence advice also runs on a reply and a message, over
+// messageSentenceCap words, and never fails the structure check. The made-up
+// sentence below has 52 words; its trimmed form has 32.
+func TestCheckReplyAndMessage_LongSentenceAdvice(t *testing.T) {
+	long := "I would move the Elmwood depot onto the new rota from 3 March, because the old rota leaves the Friday evening gap open, and the extra cover we need for it has not been priced yet, so that figure has to come from the depot manager before anyone signs off the change."
+	short := "I would move the Elmwood depot onto the new rota from 3 March, because the old rota leaves the Friday evening gap open, and the extra cover has not been priced yet."
+	for _, spec := range []Spec{
+		{Kind: "reply", Reader: "Jordan", Questions: []string{"move the depot"}},
+		{Reader: "Jordan", Questions: []string{"move the depot", "who prices it"}, SectionMap: &rules.Object{}},
+	} {
+		r := checkWith("Hi Jordan,\n\n"+long+"\n\nCheers,\nSam\n", spec, docGenre(nil))
+		c := checkNamed(t, r, "long sentences")
+		if c.Pass || !c.Advisory || !strings.HasPrefix(c.Detail[0], "1 sentence(s) over 45 words") {
+			t.Fatalf("%q: want one advisory long-sentence finding: %+v", spec.Kind, c)
+		}
+		if r.Pass != checkWith("Hi Jordan,\n\n"+short+"\n\nCheers,\nSam\n", spec, docGenre(nil)).Pass {
+			t.Fatalf("%q: the advice changed whether the structure check passes", spec.Kind)
+		}
+		c = checkNamed(t, checkWith("Hi Jordan,\n\n"+short+"\n\nCheers,\nSam\n", spec, docGenre(nil)), "long sentences")
+		if !c.Pass {
+			t.Fatalf("%q: a 32-word sentence was advised on: %+v", spec.Kind, c)
+		}
+	}
+}
+
+// withCountedSection adds a required section whose own name holds a count
+// word, the way a genre can ("Five Whys"), to docGenre's invented memo.
+func withCountedSection(g *genres.Genre) {
+	g.Sections = append(g.Sections, genres.Section{Name: "Five Whys", Aliases: []string{"five whys", "5 whys"}, Required: true})
+}
+
+func detailHas(c Check, want string) bool {
+	for _, d := range c.Detail {
+		if strings.Contains(d, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// vagueFor runs the document check on text and returns the "vague words"
+// advisory, which also lists a heading whose label is a count and a section
+// or callout that opens by pointing back at an earlier paragraph.
+func vagueFor(t *testing.T, text string, tweak func(*genres.Genre)) (Result, Check) {
+	t.Helper()
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Jordan", Questions: []string{"q1", "q2", "q3"}}
+	r := checkWith(text, spec, docGenre(tweak))
+	return r, checkNamed(t, r, "vague words")
+}
+
+const docFrame = "# Purpose\n\nWhy we need this.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n\n"
+
+// A heading whose label is a count ("Six themes"), or that strings counts
+// together, is advice under the vague words check; the plain noun is the fix.
+func TestVagueWords_FlagsACountUsedAsAHeadingLabel(t *testing.T) {
+	text := docFrame + "# Six themes\n\nCovered.\n\n# Twelve open questions\n\nCovered.\n\n" +
+		"# 1 Setup: one account, three kinds of file, five retry settings\n\nDone.\n"
+	_, c := vagueFor(t, text, withCountedSection)
+	if !c.Advisory || c.Pass {
+		t.Fatalf("want the count headings flagged as advice: %+v", c)
+	}
+	for _, h := range []string{"Six themes", "Twelve open questions", "1 Setup: one account, three kinds of file, five retry settings"} {
+		if !detailHas(c, h) {
+			t.Errorf("want %q named in %v", h, c.Detail)
+		}
+	}
+	if len(c.Detail) != 3 {
+		t.Errorf("want only the three count headings, got %v", c.Detail)
+	}
+}
+
+// Plain headings, a count that says what it counts, a year, a numbered step,
+// a numbered section, a time span, a range, and a genre's own required
+// section name that holds a count ("Five Whys", also "5 Whys") stay quiet.
+func TestVagueWords_QuietOnPlainHeadingsAndRequiredSectionNames(t *testing.T) {
+	text := docFrame + "# Setup\n\nx\n\n# Results\n\nx\n\n# Findings\n\nx\n\n# Method\n\nx\n\n" +
+		"# Three options considered\n\nx\n\n# Top 5 risks\n\nx\n\n# One of two options\n\nx\n\n# 2026 priorities\n\nx\n\n" +
+		"# Step 1: Setup\n\nx\n\n# 2 Results\n\nx\n\n# 3 Next steps\n\nx\n\n# 30 days\n\nx\n\n# Next 90 days\n\nx\n\n" +
+		"# Eight weeks\n\nx\n\n# From 3 sites to 12 sites\n\nx\n\n# Open items, ranked by 3 factors\n\nx\n\n# Five Whys\n\nx\n\n# 5 Whys\n\nx\n"
+	if _, c := vagueFor(t, text, withCountedSection); !c.Pass || !c.Advisory {
+		t.Fatalf("want it quiet: %+v", c)
+	}
+}
+
+// A count heading inside a fenced code example is not a heading.
+func TestVagueWords_IgnoresCountHeadingsInCodeFences(t *testing.T) {
+	text := docFrame + "```\n# Six themes\n```\n"
+	if _, c := vagueFor(t, text, nil); !c.Pass {
+		t.Fatalf("a heading inside a code fence must not count: %+v", c)
+	}
+}
+
+// A section's first paragraph, or a callout, that opens on a pronoun or
+// demonstrative stands for something in an earlier paragraph and can't
+// stand alone. A heading glued to its paragraph by one newline still counts.
+func TestVagueWords_FlagsASectionOrCalloutThatOpensByPointingBack(t *testing.T) {
+	text := "# Purpose\n\nThe vendor shipped the batch late.\n\n# Approach\n\nThey did not log the delay.\n\n" +
+		"> This changes the schedule.\n\n# Risks\nIt cost two days.\n"
+	_, c := vagueFor(t, text, nil)
+	if !c.Advisory || c.Pass {
+		t.Fatalf("want the three openers flagged as advice: %+v", c)
+	}
+	for _, w := range []string{"They did not log the delay.", "This changes the schedule.", "It cost two days."} {
+		if !detailHas(c, w) {
+			t.Errorf("want %q named in %v", w, c.Detail)
+		}
+	}
+	if len(c.Detail) != 3 {
+		t.Errorf("want three findings, got %v", c.Detail)
+	}
+}
+
+// Nothing precedes the document's first paragraph, so "This memo asks..."
+// points back at nothing. A pronoun inside its own paragraph, a second
+// paragraph in a section, a section that opens on a bullet or numbered list,
+// a "This week" or "This document" opening, a callout marker, code, and a
+// required section opening on its named subject are all quiet.
+func TestVagueWords_QuietOnOrdinaryOpeners(t *testing.T) {
+	text := "# Monthly update\n\nThis memo asks for the budget to move ahead.\n\n" +
+		"# Approach\n\nThe vendor shipped late, and it cost two days.\n\nThis broke the import.\n\n" +
+		"# Risks\n\n- They have no backup.\n\n# Steps\n\n1. This step installs it.\n\n" +
+		"# Status\n\nThis week the team shipped the parser.\n\n# Scope\n\nThis document covers the import.\n\n" +
+		"# Five Whys\n\nThe batch was late because the vendor missed the cut-off.\n\n" +
+		"> [!NOTE]\n> The vendor missed the cut-off.\n\n```\nThey did not log it.\n```\n"
+	if _, c := vagueFor(t, text, withCountedSection); !c.Pass || !c.Advisory {
+		t.Fatalf("want it quiet: %+v", c)
+	}
+}
+
+// The genre's own vague words are still listed alongside the new findings.
+func TestVagueWords_StillListsTheGenreVagueWords(t *testing.T) {
+	text := docFrame + "# Six themes\n\nWe will leverage this.\n"
+	_, c := vagueFor(t, text, func(g *genres.Genre) { g.VagueWords = []string{"leverage"} })
+	if c.Pass || !detailHas(c, `"leverage": 1`) || !detailHas(c, "Six themes") {
+		t.Fatalf("want both the vague word and the count heading: %+v", c)
+	}
+}
+
+// A dummy "It" ("It took 41 minutes") stands for nothing earlier, so a section
+// opening on one isn't pointing back.
+func TestVagueWords_QuietOnADummyItOpener(t *testing.T) {
+	text := docFrame + "# Pager log\n\nIt took 41 minutes to page the owner.\n\n# Migration\n\nIt takes about three weeks to move a region.\n"
+	if _, c := vagueFor(t, text, nil); !c.Pass || !c.Advisory {
+		t.Fatalf("want a dummy It quiet: %+v", c)
+	}
+}
+
+// A date line near the top isn't a paragraph the next section can point back
+// at, so a summary right after it is the document's first real paragraph.
+func TestVagueWords_QuietOnASummaryAfterADateLine(t *testing.T) {
+	text := "# Monthly review\n\nUpdated 3 December 2026\n\n# Purpose\n\nThis is the November review of vendor spend.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+	if _, c := vagueFor(t, text, nil); !c.Pass || !c.Advisory {
+		t.Fatalf("want a summary after a date line quiet: %+v", c)
+	}
+	// A real sentence that holds a date is a paragraph like any other.
+	text = "# Monthly review\n\nThe vendor shipped on 2 November 2026.\n\n# Purpose\n\nThey missed the cut-off.\n\n# Approach\n\nShip it.\n\n# Risks\n\nSmall risk.\n"
+	if _, c := vagueFor(t, text, nil); c.Pass || !detailHas(c, "They missed the cut-off.") {
+		t.Fatalf("want the opener after a dated sentence flagged: %+v", c)
+	}
+}
+
+// A presentation script is spoken, so its openings ("That's the backdrop.")
+// are transitions, not stranded pronouns. The same text in another genre is
+// flagged.
+func TestVagueWords_QuietOnAPresentationScript(t *testing.T) {
+	text := docFrame + "# Backdrop\n\nThat's the backdrop for tonight.\n\n# Queue\n\nThis is where the queue comes in.\n"
+	if _, c := vagueFor(t, text, func(g *genres.Genre) { g.ID = "presentation-script" }); !c.Pass {
+		t.Fatalf("want a script's spoken openings quiet: %+v", c)
+	}
+	if _, c := vagueFor(t, text, nil); c.Pass {
+		t.Fatalf("want the same text flagged in a written genre: %+v", c)
+	}
+}
+
+// A callout's marker line ("> [!NOTE]") isn't its first word.
+func TestVagueWords_FlagsACalloutThatOpensAfterItsMarker(t *testing.T) {
+	text := docFrame + "> [!NOTE]\n> This changes the schedule.\n"
+	if _, c := vagueFor(t, text, nil); c.Pass || !detailHas(c, "This changes the schedule.") {
+		t.Fatalf("want the callout flagged: %+v", c)
+	}
+}
+
+// The spoken-openings skip keys on the genre id "presentation-script"; this
+// pins that the shipped genres file still has that id, so a rename fails here.
+func TestVagueWords_PresentationScriptIDExists(t *testing.T) {
+	set, err := genres.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Genres) == 0 {
+		t.Skip("no genres embedded")
+	}
+	if _, ok := set.Lookup("presentation-script"); !ok {
+		t.Fatal(`no genre "presentation-script" in the shipped genres file; update the skip in document.go`)
 	}
 }

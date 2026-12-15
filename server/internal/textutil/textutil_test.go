@@ -92,3 +92,35 @@ func TestSplitSentences(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiptWords_KeepsNegationsAndNumbers(t *testing.T) {
+	got := ReceiptWords("We will not renew the 14 doors in Q3, and no one can't go.")
+	want := []string{"not", "renew", "14", "doors", "q3", "no", "can't"}
+	if r := ReceiptWords("not a, not b"); !reflect.DeepEqual(r, []string{"not", "not#2"}) {
+		t.Fatalf("repeat numbering: %v", r)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if !IsCriticalReceiptWord("not") || !IsCriticalReceiptWord("14") || !IsCriticalReceiptWord("won't") || IsCriticalReceiptWord("renew") {
+		t.Fatal("critical word detection is wrong")
+	}
+	// ContentWords is unchanged: factlint depends on it.
+	if cw := ContentWords("not 14 doors"); !reflect.DeepEqual(cw, []string{"doors"}) {
+		t.Fatalf("ContentWords changed: %v", cw)
+	}
+}
+
+func TestReceiptWords_CurlyApostropheNegation(t *testing.T) {
+	for _, s := range []string{"We won\u2019t renew it", "We won&rsquo;t renew it", "We won't renew it"} {
+		found := false
+		for _, w := range ReceiptWords(s) {
+			if w == "won't" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("ReceiptWords(%q) = %q, want the contracted negation won't", s, ReceiptWords(s))
+		}
+	}
+}

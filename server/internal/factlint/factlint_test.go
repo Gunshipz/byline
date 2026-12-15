@@ -2,6 +2,7 @@ package factlint
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -477,6 +478,25 @@ func TestRun_LabelledFigurePassesClean(t *testing.T) {
 	}
 }
 
+// voice-causes.md theme 3c: a writer who spells British changes a source's
+// "labor cost" to "labour cost". That is the same label in the writer's
+// spelling, not a figure that lost its words, so it raises no flag; a
+// different label still does, whichever spelling it's in.
+func TestRun_UnlabelledFigureTreatsSpellingVariantsAsTheSameLabel(t *testing.T) {
+	src := "The weekend came to 4,500 labor cost, above plan.\n"
+	if got := Run(none, "The labour cost came to 4,500 for the weekend.\n", src); len(got) != 0 {
+		t.Fatalf("labour against the source's labor raised %v", got)
+	}
+	back := "The weekend came to 4,500 labour cost, above plan.\n"
+	if got := Run(none, "The labor cost came to 4,500 for the weekend.\n", back); len(got) != 0 {
+		t.Fatalf("labor against the source's labour raised %v", got)
+	}
+	want := []Flag{{"UNLABELLED_FIGURE", "4,500 (source: labor cost)"}}
+	if got := Run(none, "The labour hours came to 4,500 for the weekend.\n", src); !reflect.DeepEqual(got, want) {
+		t.Fatalf("a different label should still flag, got %v", got)
+	}
+}
+
 // When the source itself never gives the number a label (every run is
 // empty, here because "of" immediately stops the scan), there's nothing to
 // check the draft against, so no flag fires either way.
@@ -539,5 +559,345 @@ func TestRun_SourcedApprovedNotFlagged(t *testing.T) {
 	draft := "The vendor contract is approved.\n"
 	if got := Run(none, draft, src); len(got) != 0 {
 		t.Fatal(got)
+	}
+}
+
+// UNSOURCED_TASK: a dated task given to a named person that no source
+// sentence gives that person. Email header lines and roster rows don't
+// count as a source sentence for it.
+func TestRun_UnsourcedTask(t *testing.T) {
+	draft := "Jordan Sample will send the vendor plan to Finance before Friday.\n"
+	for _, tc := range []struct {
+		src  string
+		want int
+	}{
+		{"Jordan Sample will send the vendor plan to Finance this week.\n", 0},
+		{"Attendees: Jordan Sample (Vendor Plan Lead), Finance\nThe vendor plan is late.\n", 1},
+		{"| Jordan Sample | Vendor Plan Manager | Finance |\n", 1},
+	} {
+		n := 0
+		for _, f := range Run(none, draft, tc.src) {
+			if f.Type == "UNSOURCED_TASK" {
+				n++
+			}
+		}
+		if n != tc.want {
+			t.Errorf("source %q: %d UNSOURCED_TASK flags, want %d", tc.src, n, tc.want)
+		}
+	}
+	// A signature line "Morgan" also starts "Morgan Ashby owns ...": the
+	// task is still read, though the signature cut drops it for the rest.
+	sig := &rules.Set{SignatureLines: []string{"Cheers,", "Morgan"}}
+	got := Run(sig, "Plan below.\nMorgan Ashby owns the vendor plan before Friday.\n", "nothing\n")
+	if len(got) != 1 || got[0].Type != "UNSOURCED_TASK" {
+		t.Errorf("after a signature-line prefix: %v", got)
+	}
+}
+
+// Each task shape taskRe reads, alone in its sentence, so dropping its
+// branch loses the flag; plus an Owner field's list-item scope, for its
+// words (sourced, so no flag) and for its date cue ("Due:" after it).
+func TestRun_UnsourcedTaskShapes(t *testing.T) {
+	for _, tc := range []struct {
+		draft, src string
+		want       int
+	}{
+		{"Jordan Sample owns the vendor plan before Friday.", "", 1},
+		{"Jordan Sample will send the vendor plan before Friday.", "", 1},
+		{"Jordan Sample obtains the vendor plan before Friday.", "", 1},
+		{"Jordan Sample works with Finance on the vendor plan before Friday.", "", 1},
+		{"Jordan Sample asks Finance for the vendor plan before Friday.", "", 1},
+		{"Jordan Sample confirms the vendor plan before Friday.", "", 1},
+		{"Jordan Sample requests the vendor plan from Finance before Friday.", "", 1},
+		{"Jordan Sample is to send the vendor plan before Friday.", "", 1},
+		{"Jordan Sample is going to send the vendor plan before Friday.", "", 1},
+		{"The next step is for Jordan Sample to send the vendor plan before Friday.", "", 1},
+		{"The step belongs to Jordan Sample, who will send the vendor plan before Friday.", "", 1},
+		{"Owner: Jordan Sample, before Friday.", "", 1},
+		{"**Owner:** Jordan Sample, before Friday.", "", 1},
+		{"1. Price the vendor plan. Owner: Jordan Sample. Due: before Friday.", "", 1},
+		{"1. What does the vendor plan cost? Owner: Jordan Sample, before Friday.",
+			"Jordan Sample will price the vendor plan's cost this week.", 0},
+	} {
+		n := 0
+		for _, f := range Run(none, tc.draft+"\n", tc.src+"\n") {
+			if f.Type == "UNSOURCED_TASK" {
+				n++
+			}
+		}
+		if n != tc.want {
+			t.Errorf("%q: %d UNSOURCED_TASK flags, want %d", tc.draft, n, tc.want)
+		}
+	}
+}
+
+// The Task 8 replay (quick-1.4 PLAN.md), from saved Byline runs: at least
+// 16 of the release build's 18 hand-read unsourced writer tasks flagged,
+// at least 80% of fix5's and final2's held out, and none of the 4-fix
+// build's sourced next steps.
+func TestRun_UnsourcedTaskReplay(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "unsourced_task.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type tcase struct{ ID, Task, Draft string }
+	var fx struct {
+		Sources                map[string]string
+		Tuning, Heldout, Clean []tcase
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	flagged := func(name string, cases []tcase) (n int) {
+		for _, c := range cases {
+			var hit []string
+			for _, f := range Run(none, c.Draft, fx.Sources[c.Task]) {
+				if f.Type == "UNSOURCED_TASK" {
+					hit = append(hit, f.Val)
+				}
+			}
+			if len(hit) > 0 {
+				n++
+			}
+			t.Logf("%s %s: %d %q", name, c.ID, len(hit), hit)
+		}
+		t.Logf("%s: %d of %d flagged", name, n, len(cases))
+		return n
+	}
+	if n := flagged("tuning", fx.Tuning); len(fx.Tuning) != 18 || n < 16 {
+		t.Errorf("tuning: %d of %d flagged, want at least 16 of 18", n, len(fx.Tuning))
+	}
+	if n := flagged("heldout", fx.Heldout); len(fx.Heldout) == 0 || n*5 < len(fx.Heldout)*4 {
+		t.Errorf("heldout: %d of %d flagged, want at least 80%%", n, len(fx.Heldout))
+	}
+	if n := flagged("clean", fx.Clean); len(fx.Clean) == 0 || n != 0 {
+		t.Errorf("clean: %d of %d flagged, want 0", n, len(fx.Clean))
+	}
+}
+
+// The signature region is only a real sign-off at the end of the draft (see
+// textutil.ClosingBlock). A line that starts with "Cheers," or the writer's
+// first name anywhere else (a byline under a document's title, "Morgan will
+// send the file", a mid-text "Cheers, ...") is body text, and every later
+// fact check still reads it.
+var sigLines = &rules.Set{SignatureLines: []string{"Cheers,", "Morgan"}, KnownNames: []string{"Morgan"}}
+
+// flagged lists the "TYPE value" of every flag Run raises for draft.
+func flagged(set *rules.Set, draft, source string) []string {
+	var out []string
+	for _, f := range Run(set, draft, source) {
+		out = append(out, f.Type+" "+f.Val)
+	}
+	return out
+}
+
+func TestRun_BylineUnderTitleDoesNotCutTheBody(t *testing.T) {
+	doc := "**Ops planning review**\nMorgan Lee, Ops planning\n\n" +
+		"The pilot covers 26 offices.\n\nThe pilot costs $9,900 a month and runs 41 weeks.\n\n" +
+		"Growth was 12% last year, then 15%.\n"
+	want := []string{"UNSOURCED_NUMBER $9,900", "UNSOURCED_NUMBER 41", "UNSOURCED_NUMBER 15%"}
+	if got := flagged(sigLines, doc, "The pilot covers 26 offices. Growth was 12% last year.\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestRun_ClosingSignOffStillSkipped(t *testing.T) {
+	reply := "Hi Lena,\n\nThe pilot costs $9,900 a month.\n\nCheers,\nMorgan\nWest Region Office\nCall 555 0142\n"
+	want := []string{"UNSOURCED_NUMBER $9,900"}
+	if got := flagged(sigLines, reply, "The pilot covers 26 offices.\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("reply with a sign-off: got %q, want %q", got, want)
+	}
+	// With a byline under the title as well, the sign-off at the end is
+	// still the part that is skipped.
+	doc := "**Ops planning review**\nMorgan Lee, Ops planning\n\nThe pilot costs $9,900 a month.\n\n" +
+		"Cheers,\nMorgan\nWest Region Office\nCall 555 0142\n"
+	if got := flagged(sigLines, doc, "The pilot covers 26 offices.\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("document with a byline and a sign-off: got %q, want %q", got, want)
+	}
+}
+
+func TestRun_SignatureLinesBlockAtTheEndSkipped(t *testing.T) {
+	set := &rules.Set{SignatureLines: []string{"Jordan Sample", "North America Operations"}}
+	doc := "The pilot costs $9,900 a month.\n\nJordan Sample\nSenior Program Manager\nNorth America Operations\nWest Region Office\n"
+	want := []string{"UNSOURCED_NUMBER $9,900"}
+	if got := flagged(set, doc, "The pilot covers 26 offices.\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestRun_FirstNameStartingASentenceDoesNotCut(t *testing.T) {
+	draft := "Plan below.\n\nMorgan will send the file on Friday.\n\nThe pilot costs $9,900 a month.\n\nCheers,\nMorgan\n"
+	want := []string{"UNSOURCED_NUMBER $9,900"}
+	if got := flagged(sigLines, draft, "The pilot covers 26 offices.\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestRun_CheersMidTextDoesNotCut(t *testing.T) {
+	draft := "Hi Lena,\n\nCheers, and thanks for the quick turnaround on the sizing.\n\n" +
+		"The pilot costs $9,900 a month and runs 41 weeks, across two long paragraphs of plain text.\n\n" +
+		"The vendor will confirm the other dates when it replies to the open questions we sent on Monday.\n\n" +
+		"Cheers,\nMorgan\n"
+	want := []string{"UNSOURCED_NUMBER $9,900", "UNSOURCED_NUMBER 41"}
+	if got := flagged(sigLines, draft, "The pilot covers 26 offices.\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A last paragraph that starts with the writer's name but is too long to
+// be a sign-off is body text too.
+func TestRun_LongLastParagraphStartingWithNameDoesNotCut(t *testing.T) {
+	draft := "Plan below.\n\nMorgan will send the file on Friday, and the vendor ships 41 units across the whole region next week.\n"
+	want := []string{"UNSOURCED_NUMBER 41"}
+	if got := flagged(sigLines, draft, "The pilot covers 26 offices.\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Sign-off shapes a reply can end in. The body holds one unsourced figure
+// ($9,900); the block and what follows it hold names, a title and numbers no
+// source gives, so the only flag a correct cut leaves is the body's figure.
+// Setting A saves only "Cheers," and "Morgan"; setting B saves every line
+// of the block, which is what setup does. A shape with noA is covered only
+// when its lines are saved (B).
+var signOffShapes = []struct {
+	name, block, after string
+	noA                bool
+}{
+	{"name only", "Morgan\n", "", false},
+	{"thanks and a name", "Thanks,\nMorgan\n", "", false},
+	{"four lines", "Cheers,\nMorgan Lee\nSenior Program Manager\nCall 555 0142 or write morgan@example.com\n", "", false},
+	{"trailing blank lines", "Cheers,\nMorgan Lee\nSenior Program Manager\n", "\n\n", false},
+	{"blank line after the closing line", "Cheers,\n\nMorgan Lee\nSenior Program Manager\n", "", false},
+	{"dashes, then the block", "--\nCheers,\nMorgan Lee\nSenior Program Manager\n", "", false},
+	{"one line", "Cheers, Morgan\n", "", false},
+	{"best and a block", "Best,\nMorgan Lee\nSenior Program Manager\nWest Region Operations\n", "", false},
+	{"two paragraphs", "Cheers,\nMorgan Lee\nSenior Program Manager\n\nWest Region Operations | Call 555 0142\nhttps://example.com/morgan\n", "", false},
+	{"closing line, name and title, phone", "Cheers,\n\nMorgan Lee\nSenior Program Manager\n\nCall 555 0142\n", "", false},
+	{"seven lines", "Morgan Lee\nSenior Program Manager\nWest Region Operations\nNorthwind Freight\n200 Dock Street, Suite 41\nSpringfield, 55501\nCall 555 0142\n", "", true},
+	{"one long line", "Morgan Lee | Senior Program Manager | West Region Operations | Northwind Freight | Call 555 0142\n", "", true},
+	{"long notice line at the end", "Cheers,\nMorgan Lee\nSenior Program Manager\n",
+		"This message and any attached files are confidential and meant only for the person named above, so delete it if it reached you by mistake.\n", false},
+	{"P.S. after the block", "Cheers,\nMorgan Lee\nSenior Program Manager\nCall 555 0142\n", "\nP.S. The room holds 40 people.\n", false},
+	{"quoted thread with a header", "Cheers,\nMorgan\n",
+		"\nFrom: Lena Park\nSent: Monday, December 1, 2026\nSubject: Room\n\nCan we book the room for 38 people at $8,200?\n", false},
+	{"quoted lines", "Cheers,\nMorgan\n", "\n> Can we book 38 seats?\n> The price was $8,200.\n", false},
+	{"on-wrote thread", "Cheers,\nMorgan\n", "\nOn Mon, Dec 1, 2026, Lena Park wrote:\n> The room holds 38 people.\n", false},
+	{"one line, then a quoted thread with a header", "Cheers, Morgan\n",
+		"\nFrom: Lena Park\nSent: Monday, December 1, 2026\nSubject: Room\n\nCan we book the room for 38 people at $8,200?\n", false},
+	{"one line, then quoted lines", "Cheers, Morgan\n", "\n> Can we book 38 seats?\n> The price was $8,200.\n", false},
+	{"one line, then an on-wrote thread", "Cheers, Morgan\n", "\nOn Mon, Dec 1, 2026, Lena Park wrote:\n> The room holds 38 people.\n", false},
+	{"one line, then a P.S.", "Cheers, Morgan\n", "\nP.S. The room holds 40 people.\n", false},
+}
+
+func TestRun_ReplySignOffShapesAreSkipped(t *testing.T) {
+	body := "Hi Lena,\n\nThe pilot costs $9,900 a month and covers 26 offices.\n\n"
+	src := "The pilot covers 26 offices.\n"
+	want := []string{"UNSOURCED_NUMBER $9,900"}
+	for _, c := range signOffShapes {
+		var saved []string
+		for _, l := range strings.Split(c.block, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				saved = append(saved, l)
+			}
+		}
+		sets := map[string]*rules.Set{"B": {SignatureLines: saved}}
+		if !c.noA {
+			sets["A"] = &rules.Set{SignatureLines: []string{"Cheers,", "Morgan"}}
+		}
+		for k, set := range sets {
+			for _, nl := range []string{"\n", "\r\n"} {
+				if got := flagged(set, strings.ReplaceAll(body+c.block+c.after, "\n", nl), src); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s, saved lines %s, line ending %q: got %q, want %q", c.name, k, nl, got, want)
+				}
+			}
+		}
+	}
+}
+
+// A closing line alone on its line opens a sign-off only when what follows
+// it is the sign-off itself (the name or saved lines, a short block) and then
+// nothing, a P.S., or quoted text. Body text after it means it is not one,
+// and every check still reads that text.
+func TestRun_ClosingLineWithBodyAfterItDoesNotCut(t *testing.T) {
+	src := "The pilot covers 26 offices.\n"
+	for name, c := range map[string]struct {
+		draft string
+		want  []string
+	}{
+		"sample message in a document, then a Risks heading": {"**Launch comms plan**\nMorgan Lee, Ops planning\n\nThe sample announcement reads:\n\n" +
+			"Hi team,\n\nThe pilot covers 26 offices.\n\nCheers,\nMorgan\n\n## Risks\n\nThe setup costs $7,700 and covers 41 visits.\n",
+			[]string{"UNSOURCED_NUMBER $7,700", "UNSOURCED_NUMBER 41"}},
+		"sample message in a document, then a short plain section": {"**Launch comms plan**\nMorgan Lee, Ops planning\n\nThe sample announcement reads:\n\n" +
+			"Hi team,\n\nCheers,\nMorgan\n\nRisks\n\nThe setup costs $7,700.\n",
+			[]string{"UNSOURCED_NUMBER $7,700."}},
+		"sample message in a document, then a long list with no full stops": {"**Launch comms plan**\nMorgan Lee, Ops planning\n\nThe sample announcement reads:\n\n" +
+			"Hi team,\n\nCheers,\nMorgan\n\n- setup cost $7,700\n- 41 visits\n- two hubs\n- three vendors\n- one pilot\n- six weeks\n",
+			[]string{"UNSOURCED_NUMBER $7,700", "UNSOURCED_NUMBER 41"}},
+		"a lone Thanks! opens a reply's body": {"Hi Lena,\n\nThanks!\nOne question: does the setup cost of $7,700 cover all 41 visits?\n\nThanks!\nMorgan\n",
+			[]string{"UNSOURCED_NUMBER $7,700", "UNSOURCED_NUMBER 41"}},
+		"a lone Thanks! then a short line with no full stop": {"Hi Lena,\n\nThanks!\nI will send the $9,900 file tomorrow\n\nThanks!\nMorgan\n",
+			[]string{"UNSOURCED_NUMBER $9,900"}},
+		"a lone Thanks! then a short question": {"Hi Lena,\n\nThanks!\n\nCan we book 38 seats at $8,200?\n\nThanks!\nMorgan\n",
+			[]string{"UNSOURCED_NUMBER 38", "UNSOURCED_NUMBER $8,200"}},
+		"the writer's text after a quoted note": {"Hi Lena,\n\nHere is the note I will send Tomas:\n\nCheers,\nMorgan\n\n" +
+			"The setup costs $7,700 and covers 41 visits.\n\nCheers,\nMorgan\n",
+			[]string{"UNSOURCED_NUMBER $7,700", "UNSOURCED_NUMBER 41"}},
+	} {
+		set := &rules.Set{SignatureLines: []string{"Cheers,", "Thanks!", "Morgan"}, KnownNames: []string{"Morgan"}}
+		if got := flagged(set, c.draft, src); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A document has a byline, not a sign-off. For a draft whose kind is
+// document (Set.Document), only an ending made entirely of the person's saved
+// signature lines is skipped, so a sample email, a quote or a list inside the
+// document never hides what follows it. A reply, a message or a check with
+// no kind keeps the sign-off rule above.
+func TestRun_DocumentSkipsOnlyAnEndingOfSavedLines(t *testing.T) {
+	src := "The pilot covers 26 offices.\n"
+	doc := "**Launch comms plan**\nMorgan Lee, Ops planning\n\n"
+	sample1 := "**Email 1**\nSubject: Week one\n\nHi team,\n\nThe pilot covers 26 offices.\n\nCheers,\nMorgan\n\n"
+	for name, c := range map[string]struct {
+		draft string
+		want  []string
+	}{
+		"a second sample email under its own Subject line": {doc + sample1 +
+			"**Email 2**\nSubject: Week two\n\nHi team,\n\nThe setup costs $7,700 and covers 41 visits.\n\nCheers,\nMorgan\n\n## Risks\n\nThe vendor may slip 12 weeks.\n",
+			[]string{"UNSOURCED_NUMBER $7,700", "UNSOURCED_NUMBER 41", "UNSOURCED_NUMBER 12"}},
+		"a sample email, then a quoted note": {doc + sample1 +
+			"> Note: the vendor confirmed 41 visits at $7,700.\n\n## Risks\n\nThe vendor may slip 12 weeks.\n",
+			[]string{"UNSOURCED_NUMBER 41", "UNSOURCED_NUMBER $7,700.", "UNSOURCED_NUMBER 12"}},
+		"a sample email, then a short list at the end": {doc + sample1 +
+			"Open items\n- 41 visits at $7,700\n- 12 weeks of slip\n",
+			[]string{"UNSOURCED_NUMBER 41", "UNSOURCED_NUMBER $7,700", "UNSOURCED_NUMBER 12"}},
+		"a document ending in the saved signature lines": {doc + "The pilot costs $9,900 a month.\n\nCheers,\nMorgan\n",
+			[]string{"UNSOURCED_NUMBER $9,900"}},
+		"a document ending in saved lines of any length": {doc + "The pilot costs $9,900 a month.\n\nCheers,\nMorgan\n\nMorgan Lee\nSenior Program Manager\nWest Region Operations, Suite 41, call 555 0142\n",
+			[]string{"UNSOURCED_NUMBER $9,900"}},
+	} {
+		set := &rules.Set{Document: true, KnownNames: []string{"Morgan"},
+			SignatureLines: []string{"Cheers,", "Morgan", "Morgan Lee", "Senior Program Manager", "West Region Operations, Suite 41, call 555 0142"}}
+		if got := flagged(set, c.draft, src); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Pins a known limit of the reply rule (not a goal): a reply that quotes a
+// draft note signed "Cheers, / Morgan" and then adds one short line with no
+// full stop has that line read as part of the sign-off, so nothing in it is
+// checked.
+func TestRun_ReplyRulePinsShortUnpunctuatedLineAfterAQuotedNote(t *testing.T) {
+	draft := "Hi Lena,\n\nHere is the note I will send Tomas:\n\nCheers,\nMorgan\n\nok to send? $7,700 for 41 visits\n"
+	set := &rules.Set{SignatureLines: []string{"Cheers,", "Morgan"}, KnownNames: []string{"Morgan"}}
+	if got := flagged(set, draft, "The pilot covers 26 offices.\n"); len(got) != 0 {
+		t.Errorf("the reply rule's behaviour changed (update the notes): got %q", got)
+	}
+	set.Document = true
+	if got := flagged(set, draft, "The pilot covers 26 offices.\n"); len(got) != 2 {
+		t.Errorf("as a document the same text must be read to the end: got %q", got)
 	}
 }

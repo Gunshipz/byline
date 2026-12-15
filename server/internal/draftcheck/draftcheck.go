@@ -37,6 +37,15 @@ type Spec struct {
 	Budget     float64       `json:"budget"`
 	SectionMap *rules.Object `json:"sectionMap,omitempty"`
 	KillList   []string      `json:"killList"`
+	// NoHeadings is set only when the person's own request explicitly
+	// asked for a document with no section headings (a genre's required
+	// sections otherwise have no other way to be satisfied than the literal
+	// heading the person just declined).
+	// Self-declared and trusted the same way an empty SectionMap already
+	// is for a headingless message: checkDocument still runs every other
+	// hard check on the body text, it just stops requiring a genre's
+	// required sections to show up as literal "#" headings.
+	NoHeadings bool `json:"noHeadings"`
 }
 
 // specAux mirrors Spec's JSON shape, keeping "budget" and "sectionMap" as
@@ -53,6 +62,7 @@ type specAux struct {
 	Budget     json.RawMessage `json:"budget"`
 	SectionMap json.RawMessage `json:"sectionMap"`
 	KillList   []string        `json:"killList"`
+	NoHeadings bool            `json:"noHeadings"`
 }
 
 // UnmarshalJSON decodes a draftcheck spec. Gate finding M3: Node accepted a
@@ -64,8 +74,8 @@ func (s *Spec) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return plainSpecError(err)
 	}
-	s.Reader, s.Intent, s.Kind, s.Genre, s.Questions, s.Decision, s.KillList =
-		aux.Reader, aux.Intent, aux.Kind, aux.Genre, aux.Questions, aux.Decision, aux.KillList
+	s.Reader, s.Intent, s.Kind, s.Genre, s.Questions, s.Decision, s.KillList, s.NoHeadings =
+		aux.Reader, aux.Intent, aux.Kind, aux.Genre, aux.Questions, aux.Decision, aux.KillList, aux.NoHeadings
 
 	if len(aux.Budget) > 0 && string(aux.Budget) != "null" {
 		budget, err := parseBudget(aux.Budget)
@@ -133,9 +143,8 @@ func parseSectionMap(raw json.RawMessage) (*rules.Object, error) {
 	return &obj, nil
 }
 
-// Check is one structural check. Advisory is true for a document-kind
-// check that never fails Result.Pass; Pass still says whether it found
-// anything to flag.
+// Check is one structural check. Advisory is true for a check that never
+// fails Result.Pass; Pass still says whether it found anything to flag.
 type Check struct {
 	Name     string
 	Pass     bool
@@ -167,13 +176,27 @@ func stripBOM(b []byte) []byte {
 // WriteReceipt("", "", result.Text, spec kind, time.Now()). It errors on bad spec JSON
 // or a failed receipt write.
 func Run(draft string, spec []byte) (Result, error) {
+	return RunWith(draft, spec, RunOptions{})
+}
+
+// RunOptions changes how RunWith writes the pass record. Session is
+// stored on the receipt, and Findings, the keys of phrase and fact
+// findings still open, are recorded on it. Neither changes whether the
+// receipt is written.
+type RunOptions struct {
+	Session  string
+	Findings []string
+}
+
+// RunWith is Run with RunOptions.
+func RunWith(draft string, spec []byte, opts RunOptions) (Result, error) {
 	var s Spec
 	if err := json.Unmarshal(stripBOM(spec), &s); err != nil {
 		return Result{}, err
 	}
 	r := check(draft, s)
 	if r.Pass {
-		p, err := WriteReceipt("", "", r.Text, s.Kind, time.Now())
+		p, err := WriteSessionReceipt("", "", r.Text, s.Kind, opts.Session, opts.Findings, time.Now())
 		if err != nil {
 			return r, err
 		}
@@ -919,6 +942,12 @@ func finishResult(reader, text string, wc int, checks []Check) Result {
 	return Result{Pass: pass, Reader: reader, Text: text, Words: wc, Checks: checks}
 }
 
+// messageSentenceCap is the long-sentence advice's cap for a reply or a
+// message, which have no genre to set one. The test writer's own sentences
+// run to 50 words (7% over 40, 3% over 45); a release test allows at most 1
+// sentence over 50 across 39 drafts, and this leaves room under that.
+const messageSentenceCap = 45
+
 // checkMessage is kind "message" (and the default when kind is empty):
 // today's five checks, plus questionsAnsweredCheck, answersStatedPlainlyCheck
 // and leadCheck when spec.SectionMap is empty (an unsectioned message has no
@@ -942,7 +971,7 @@ func checkMessage(text string, spec Spec) Result {
 		checks = append(checks, decisionCheck(text, spec.Decision))
 		checks = append(checks, leadCheck(text, spec.Questions))
 	}
-	checks = append(checks, persuasionCheck(text, spec.Intent), endingCheck(text))
+	checks = append(checks, persuasionCheck(text, spec.Intent), endingCheck(text), longSentencesCheck(text, messageSentenceCap))
 	return finishResult(spec.Reader, text, wc, checks)
 }
 
@@ -976,6 +1005,7 @@ func checkReply(text string, spec Spec) Result {
 		leadCheck(text, spec.Questions),
 		persuasionCheck(text, spec.Intent),
 		endingCheck(text),
+		longSentencesCheck(text, messageSentenceCap),
 	}
 	return finishResult(spec.Reader, text, wc, checks)
 }

@@ -17,6 +17,7 @@ Byline's helper comes inside the plugin. Each capability in SKILL.md's Tools tab
 | `byline_check` | `spec` | required | the plan object: kind, reader, questions, budget, section map, kill list |
 | `byline_check` | `source_paths` | optional | the paths of the source files the draft's facts come from; without them or `source_text` the fact check is skipped |
 | `byline_check` | `source_text` | optional | the person's own request, checked as a source alongside the files |
+| `byline_check` | `acknowledged` | optional | keys from the result's `open_findings` the writer judged false alarms. Open findings are recorded on the pass record and never stop the send |
 | `byline_lint` | `text` | required | the text to check against banned strings and structural patterns |
 | `byline_factlint` | `draft` | required | the drafted text whose claims are being checked |
 | `byline_factlint` | `source` | required | the source material the draft's claims must trace back to |
@@ -41,6 +42,35 @@ Byline's helper comes inside the plugin. Each capability in SKILL.md's Tools tab
 | `byline_settings_save` | `send_tools` | optional | the list of tool names Byline's send checks cover |
 | `byline_settings_save` | `exempt_channels` | optional | channel ids exempt from the send check |
 | `byline_settings_save` | `extra_draft_phrases` | optional | extra wording that marks a request as a message to write; it bans nothing |
+| `byline_settings_save` | `review_documents` | optional | true to always give documents a second review in a clean context; false to ask only when the person does |
+| `byline_settings_save` | `team_rules_path` | optional | the path of a team rules file merged between Byline's general rules and the person's own; empty clears it. The `BYLINE_TEAM_RULES` environment variable overrides it |
+
+### Calling Byline from another skill
+
+A skill that writes prose can run Byline's checks on its draft. If Claude Code lists Byline's tools, call `byline_check` as the Tools table in SKILL.md says. If not, run the helper from the command line with the launcher from How Byline's tools are reached. Send the arguments as JSON on stdin; the result is JSON on stdout:
+
+```
+<launcher> tool byline_check < args.json
+```
+
+`args.json` holds the draft file's path, the plan, and the source files the draft's facts come from:
+
+```
+{
+  "draft_path": "/path/to/draft.txt",
+  "source_paths": ["/path/to/source.txt"],
+  "spec": {
+    "kind": "message",
+    "reader": "who reads it",
+    "questions": ["first thing the reader needs", "second thing"],
+    "budget": 120,
+    "sectionMap": {},
+    "killList": []
+  }
+}
+```
+
+`kind` is `reply` or `message`. A message takes 2 to 6 questions, and a reply 1 to 6. `budget` is the length in words. Add `decision` when a source names a pending decision with a date. Fix every failed check in the result and run it once more; `pass` is true when the structure check passes. The check writes the same record the send check reads, so a send of the checked text goes through. The calling skill still shows the person the final text and gets their yes before any send.
 
 ## Claude Code
 

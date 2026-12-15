@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,18 @@ const briefIntro = "\nApply these BEFORE writing, as composition constraints. Ea
 // "note") follows in merged order.
 var voiceOrder = []string{"register", "contractions", "person", "sentences", "address_the_reader",
 	"sentence_targets", "length_floor", "asks", "authority", "stance", "praise", "texture",
-	"uncertainty", "phrases_he_uses", "punctuation"}
+	"uncertainty", "phrases_he_uses", "punctuation", VoiceKeyColonsAndBrackets, VoiceKeySpelling}
+
+// VoiceKeyColonsAndBrackets is the voice_target key setup writes when none of
+// the person's own messages holds a colon or a bracket (voice.Calibrate). It
+// sits right after "punctuation" so the brief's generic punctuation defaults
+// and the person's measured habit read together.
+const VoiceKeyColonsAndBrackets = "colons_and_brackets"
+
+// VoiceKeySpelling is the voice_target key setup writes when the person's own
+// messages spell British (BW36 is then switched off as a whole). American
+// spelling stays the default, so no one else has the key.
+const VoiceKeySpelling = "spelling"
 
 // voiceLabels names the display label for voice_target keys generate.mjs
 // spells out by hand; any other key is labelled from its own name.
@@ -51,8 +63,12 @@ func Brief(set *Set, coreStance, myStance, bylineVersion string, now time.Time) 
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "<!-- byline %s | core rules %s | personal rules saved %s | generated %s -->\n",
-		bylineVersion, set.CoreVersion, saved, now.UTC().Format("2006-01-02T15:04:05Z"))
+	team := ""
+	if set.TeamName != "" {
+		team = " | team rules " + set.TeamName
+	}
+	fmt.Fprintf(&b, "<!-- byline %s | core rules %s%s | personal rules saved %s | generated %s -->\n",
+		bylineVersion, set.CoreVersion, team, saved, now.UTC().Format("2006-01-02T15:04:05Z"))
 	b.WriteString("# Writing rules: composition brief\n")
 	b.WriteString(briefIntro)
 
@@ -60,7 +76,7 @@ func Brief(set *Set, coreStance, myStance, bylineVersion string, now time.Time) 
 	for _, f := range set.Families {
 		var inFamily []Rule
 		for _, r := range active {
-			if r.Family == f.ID && !r.ExcludeFromBrief {
+			if r.Family == f.ID && !r.ExcludeFromBrief && !r.offAsWhole {
 				inFamily = append(inFamily, r)
 			}
 		}
@@ -282,8 +298,45 @@ func coreFS() fs.FS {
 
 // Load returns the merged Set from Byline's embedded core rules plus
 // personal (nil meaning core only). Its errors name the bad field.
+//
+// When a team rules file is set (BYLINE_TEAM_RULES, or team_rules_path in
+// settings.json), it is merged between the two. A team file that is missing
+// or invalid is left out with a warning on the Set, never a failure.
 func Load(personal []byte) (*Set, error) {
-	return load(coreFS(), personal)
+	return loadWithTeam(coreFS(), personal)
+}
+
+// readTeamRules reads the team rules file, if one is set. A set path that
+// can't be read gives a warning and no bytes.
+func readTeamRules() (data []byte, name, warning string) {
+	p := paths.TeamRulesPath()
+	if p == "" {
+		return nil, "", ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, "", "team rules not applied: can't read " + filepath.Base(p)
+	}
+	b = bytes.TrimPrefix(b, utf8BOM)
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, "", "team rules not applied: " + filepath.Base(p) + " is empty"
+	}
+	return b, filepath.Base(p), ""
+}
+
+func loadWithTeam(core fs.FS, personal []byte) (*Set, error) {
+	tb, name, warn := readTeamRules()
+	set, err := loadLayers(core, tb, name, personal)
+	if err != nil && tb != nil {
+		if set2, err2 := loadLayers(core, nil, "", personal); err2 == nil {
+			set2.Warnings = append(set2.Warnings, "team rules not applied: "+err.Error())
+			return set2, nil
+		}
+	}
+	if err == nil && warn != "" {
+		set.Warnings = append(set.Warnings, warn)
+	}
+	return set, err
 }
 
 // Generate writes the composition brief to paths.BriefPath() and returns
@@ -312,7 +365,29 @@ func generate(core fs.FS, bylineVersion string, now time.Time) (string, error) {
 	}
 	var set *Set
 	if loadErr == nil {
-		set, loadErr = Merge(c, my)
+		var tm *MyRules
+		teamBytes, teamName, teamWarn := readTeamRules()
+		if teamBytes != nil {
+			if tm, err = ParseMyRules(teamBytes); err != nil {
+				tm, teamWarn = nil, "team rules not applied: "+err.Error()
+			}
+		}
+		set, loadErr = MergeLayers(c, tm, my)
+		if loadErr != nil && tm != nil {
+			// Keep the team error before the retry replaces loadErr: a retry
+			// without the team layer usually succeeds, leaving loadErr nil.
+			teamWarn = "team rules not applied: " + loadErr.Error()
+			set, loadErr = MergeLayers(c, nil, my)
+			tm = nil
+		}
+		if set != nil {
+			if tm != nil {
+				set.TeamName = teamName
+			}
+			if teamWarn != "" {
+				set.Warnings = append(set.Warnings, teamWarn)
+			}
+		}
 	}
 
 	coreStance, err := readCoreStance(core)

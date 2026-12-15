@@ -10,6 +10,7 @@ import (
 	"byline/internal/draftcheck"
 	"byline/internal/factlint"
 	"byline/internal/gate"
+	"byline/internal/inventory"
 	"byline/internal/lint"
 	"byline/internal/mcp"
 	"byline/internal/rules"
@@ -38,7 +39,7 @@ var extraModeHelp string
 // modeList names every mode run dispatches on, for "help" and an unknown
 // mode (gate finding M10).
 func modeList() string {
-	return "modes: (none: MCP server), tool <name>, version, generate, draftcheck, factlint, lint, voicecheck, hook" + extraModeHelp + ", dev split"
+	return "modes: (none: MCP server), tool <name>, version, generate, draftcheck, factlint, lint, voicecheck, hook, inventory [--json]" + extraModeHelp + ", dev split"
 }
 
 // extraMode, if set, runs a mode a copy's own file adds beyond the ones
@@ -104,6 +105,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return voice.RunCLI(args[1:], set, stdout, stderr)
+	}
+	if len(args) >= 1 && args[0] == "inventory" {
+		return inventory.RunCLI(args[1:], stdout, stderr)
 	}
 	if len(args) >= 1 && args[0] == "hook" {
 		hookMode := ""

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,28 @@ func TestStatus_FreshFolder(t *testing.T) {
 	if !strings.HasPrefix(out["brief_stamp"].(string), "<!-- byline "+version.Version()+" |") {
 		t.Fatal(out["brief_stamp"])
 	}
+}
+
+// A server that started before the plugin was updated on disk still writes
+// the old receipts, which the send gate ignores: status says so.
+func TestStatus_SaysWhenTheBinaryOnDiskIsNewer(t *testing.T) {
+	setupHome(t)
+	defer func(f func() (string, error), n func(string, string) string) { selfExe, staleNotice = f, n }(selfExe, staleNotice)
+	// The version package tests the binary check itself; here a stub says it
+	// found a newer one, so no script runs under the real 2-second limit.
+	var gotExe, gotOurs string
+	staleNotice = func(exe, ours string) string {
+		gotExe, gotOurs = exe, ours
+		return version.StaleServer + "."
+	}
+	selfExe = func() (string, error) { return "/x/byline-mcp", nil }
+	out, _, _ := callTool(t, NewServer(), "byline_status", map[string]any{})
+	want(t, out["update_notice"], version.StaleServer+".")
+	want(t, gotExe, "/x/byline-mcp")
+	want(t, gotOurs, version.Version())
+	selfExe = func() (string, error) { return "", os.ErrNotExist }
+	out, _, _ = callTool(t, NewServer(), "byline_status", map[string]any{})
+	want(t, out["update_notice"], nil)
 }
 
 func TestStatus_ReportsUnreadablePersonalRules(t *testing.T) {
@@ -425,6 +448,14 @@ func TestCheckTool_HookRecordedRequestCountsAsASource(t *testing.T) {
 	}
 
 	gate.RecordPrompt("test-session", "Please write this for Avery Example.")
+	// Without a recorded check call from that session, its request is not used.
+	other, _, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+	})
+	if other["facts"].(map[string]any)["clean"] != false {
+		t.Fatal("a request no check call tied to a session must not count as a source")
+	}
+	gate.Run("pre-tool-extra", strings.NewReader(`{"session_id":"test-session","tool_name":"mcp__byline-mcp__byline_check","tool_input":{"spec":{}}}`), io.Discard)
 
 	with, isErr, _ := callTool(t, NewServer(), "byline_check", map[string]any{
 		"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
@@ -506,6 +537,110 @@ func TestCheckTool_DocumentFactFindingsAreNotesOnly(t *testing.T) {
 		_, notes := out["facts"].(map[string]any)["notes_only"]
 		if notes != (kind == "document") {
 			t.Fatalf("kind %s: notes_only present = %v", kind, notes)
+		}
+	}
+}
+
+// A dated task no source gives the person is a note on a document and
+// is never raised on a reply or a message, where every fact flag is an
+// open finding to fix: a false one there would push the model to cut a
+// sourced owner (review-task8.md). byline_factlint can't tell a document
+// from a reply, so it never raises it either.
+func TestCheckTool_UnsourcedTaskOnDocumentsOnly(t *testing.T) {
+	setupHome(t)
+	dir := t.TempDir()
+	draft := "Next step: Devon Achebe will send the reconciled overtime figure by Friday."
+	src := "From: Devon Achebe\nAction: Devon to send the reconciled overtime figure by Friday."
+	draftPath := filepath.Join(dir, "draft.txt")
+	writeFile(t, draftPath, draft)
+	sourcePath := filepath.Join(dir, "source.txt")
+	writeFile(t, sourcePath, src)
+	for _, kind := range []string{"document", "reply", "message"} {
+		spec := map[string]any{"kind": kind, "reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100}
+		out, _, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+			"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+		})
+		facts, _ := json.Marshal(out["facts"])
+		open, _ := json.Marshal(out["open_findings"])
+		if got := strings.Contains(string(facts), "UNSOURCED_TASK"); got != (kind == "document") {
+			t.Errorf("kind %s: UNSOURCED_TASK in facts = %v: %s", kind, got, facts)
+		}
+		if strings.Contains(string(open), "UNSOURCED_TASK") {
+			t.Errorf("kind %s: UNSOURCED_TASK is an open finding: %s", kind, open)
+		}
+	}
+	out, _, _ := callTool(t, NewServer(), "byline_factlint", map[string]any{"draft": draft, "source": src})
+	if raw, _ := json.Marshal(out); strings.Contains(string(raw), "UNSOURCED_TASK") {
+		t.Errorf("byline_factlint raised UNSOURCED_TASK: %s", raw)
+	}
+}
+
+// Open findings are recorded on the receipt and returned prominently,
+// but never keep it from being written.
+func TestCheckTool_OpenFindingsDoNotWithholdReceipt(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BYLINE_HOME", dir)
+	draftPath := filepath.Join(dir, "draft.md")
+	writeFile(t, draftPath, "Avery Example asked us to write this. Vendor pricing changed. How much costs rose: costs rose 4% in Q3 because vendors raised prices.")
+	sourcePath := filepath.Join(dir, "source.txt")
+	writeFile(t, sourcePath, "Costs rose 4% in Q3. Vendor pricing changed because vendors raised prices.")
+	spec := map[string]any{"reader": "Sam", "questions": []any{"What changed?", "How much did costs rise?"}, "budget": 100, "sectionMap": map[string]any{}}
+	gate.Run("pre-tool-extra", strings.NewReader(`{"session_id":"sess-a","tool_name":"mcp__byline-mcp__byline_check","tool_input":{"spec":{}}}`), io.Discard)
+
+	got, isErr, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+	})
+	if isErr || got["receipt_written"] != true {
+		t.Fatalf("a finding must not withhold the receipt: %v", got)
+	}
+	open, _ := got["open_findings"].([]any)
+	if len(open) == 0 || got["attention"] == nil {
+		t.Fatalf("want one open finding and an attention line: %v", got)
+	}
+	entries, _ := os.ReadDir(paths.ReceiptsDir())
+	if len(entries) != 1 {
+		t.Fatalf("want one receipt, got %d", len(entries))
+	}
+	raw, _ := os.ReadFile(filepath.Join(paths.ReceiptsDir(), entries[0].Name()))
+	if !strings.Contains(string(raw), `"session":"sess-a"`) || !strings.Contains(string(raw), `"findings":[`) || !strings.Contains(string(raw), `fact:UNSOURCED_PROPER_NOUN:Avery Example`) {
+		t.Fatalf("receipt lacks its session or findings: %s", raw)
+	}
+
+	acked, _, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+		"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+		"acknowledged": open,
+	})
+	if acked["open_findings"] != nil || acked["receipt_written"] != true {
+		t.Fatalf("an acknowledged finding is no longer open: %v", acked)
+	}
+}
+
+// byline_check passes the plan's kind to both checks. A document has a byline,
+// not a sign-off, so only an ending of saved signature lines is skipped; the
+// same text as a reply keeps the sign-off rule (a closing line and the short
+// quoted note after it end the check).
+func TestCheckTool_DocumentKindReachesBothChecks(t *testing.T) {
+	setupHome(t)
+	dir := t.TempDir()
+	writeFile(t, paths.MyRulesPath(), `{"format":1,"signature_lines":["Cheers,","Morgan"]}`)
+	draft := "Plan\nMorgan Lee, Ops planning\n\nHi team,\n\nCheers,\nMorgan\n\n> The vendor confirmed 41 visits at $7,700, so we should delve into it.\n"
+	draftPath := filepath.Join(dir, "draft.txt")
+	writeFile(t, draftPath, draft)
+	sourcePath := filepath.Join(dir, "source.txt")
+	writeFile(t, sourcePath, "The pilot covers 26 offices.")
+	for _, kind := range []string{"document", "reply"} {
+		spec := map[string]any{"kind": kind, "reader": "Sam", "questions": []any{"q1", "q2"}, "budget": 100}
+		out, _, _ := callTool(t, NewServer(), "byline_check", map[string]any{
+			"draft_path": draftPath, "spec": spec, "source_paths": []any{sourcePath},
+		})
+		facts, _ := json.Marshal(out["facts"])
+		phrase, _ := json.Marshal(out["phrase"])
+		want := kind == "document"
+		if got := strings.Contains(string(facts), "$7,700"); got != want {
+			t.Errorf("kind %s: fact check read the quoted note = %v, want %v: %s", kind, got, want, facts)
+		}
+		if got := strings.Contains(string(phrase), "delve"); got != want {
+			t.Errorf("kind %s: phrase check read the quoted note = %v, want %v: %s", kind, got, want, phrase)
 		}
 	}
 }

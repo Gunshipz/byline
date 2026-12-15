@@ -172,6 +172,54 @@ func TestLint_MetaCueInSameSentenceStillSuppresses(t *testing.T) {
 	}
 }
 
+// A cue inside the banned phrase itself ("instead of guessing" holds "instead
+// of") is the phrase, not talk about it, so it is flagged; a cue elsewhere in
+// the sentence still silences it. Before this, every banned phrase starting
+// "instead of" could never be flagged, so setup could never see a writer use it.
+func TestLint_CueInsideTheMatchDoesNotSilenceIt(t *testing.T) {
+	core := &rules.Core{Rules: []rules.Rule{
+		{ID: "T1", Family: 1, Name: "Rigor", Strings: []string{"instead of guessing"}, Fix: "f"},
+	}}
+	s, err := rules.Merge(core, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string][]string{
+		"We now count stock weekly, instead of guessing at the totals.\n":   {"1 T1 instead of guessing"},
+		"Never write instead of guessing in a draft.\n":                     nil,
+		"We count stock instead of guessing, and I flagged nothing else.\n": nil,
+	} {
+		if got := short(Run(s, in)); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %v", in, got)
+		}
+	}
+}
+
+// The text before the match and the text after it are searched for a cue on
+// their own, never joined: gluing them left "like  - " across the cut and
+// silenced "It worked like leverage - fast." A rule string with a leading
+// space can match in the gap between two sentences, which must not panic.
+func TestLint_CueSearchStaysOnEachSideOfTheMatch(t *testing.T) {
+	core := &rules.Core{Rules: []rules.Rule{
+		{ID: "T1", Family: 1, Name: "Vocab", Strings: []string{"leverage", " foo"}, Fix: "f"},
+	}}
+	s, err := rules.Merge(core, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string][]string{
+		"It worked like leverage - fast.\n":  {"1 T1 leverage"},
+		"Words like leverage: cut them.\n":   {"1 T1 leverage"},
+		"Words like: leverage, cut them.\n":  nil,
+		"Never write leverage in a draft.\n": nil,
+		"Done.  foo\n":                       {"1 T1  foo"},
+	} {
+		if got := short(Run(s, in)); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %v", in, got)
+		}
+	}
+}
+
 // M4: a match quoted in the text is silenced even with no cue phrase
 // nearby — it's being quoted, not used.
 func TestLint_QuotedMatchSuppressesWithNoCue(t *testing.T) {
@@ -271,5 +319,113 @@ func repoRulesFS(t testing.TB) fs.FS {
 			t.Fatal("rules/core-rules.json not found walking up from " + dir)
 		}
 		dir = parent
+	}
+}
+
+// The signature region is only a real sign-off at the end of the draft (see
+// textutil.ClosingBlock). A line that starts with a signature line anywhere
+// else (a byline under a document's title, a sentence that opens with the
+// writer's name) is body text, and a banned phrase below it is still found.
+func TestLint_SignatureOnlyAShortClosingBlockAtTheEnd(t *testing.T) {
+	s := synthSet(t)
+	s.SignatureLines = []string{"Cheers,", "Jordan Sample"}
+	for name, c := range map[string]struct {
+		in   string
+		want []string
+	}{
+		"byline under the title": {"Pilot plan\nJordan Sample, Ops planning\n\nWe should delve into it.\n\n" +
+			"We delve again here, with plenty of words in this paragraph to make it long enough.\n",
+			[]string{"4 G7 delve", "6 G7 delve"}},
+		"byline and a real sign-off": {"Pilot plan\nJordan Sample, Ops planning\n\nWe should delve into it.\n\n" +
+			"Cheers,\nJordan Sample\ndelve again\n", []string{"4 G7 delve"}},
+		"reply with a real sign-off": {"We should delve into it.\n\nCheers,\nJordan Sample\ndelve again\nSenior Program Manager\n",
+			[]string{"1 G7 delve"}},
+		"name starts a sentence mid-draft": {"Plan below.\n\nJordan Sample will send the file, and we should delve into it.\n\n" +
+			"We delve again in this closing paragraph.\n\nCheers,\nJordan Sample\ndelve again\n",
+			[]string{"3 G7 delve", "5 G7 delve"}},
+		"long last paragraph starting with the name": {"Plan below.\n\n" +
+			"Jordan Sample will send the file on Friday, and the vendor will ship the units across the whole region, so we delve into it.\n",
+			[]string{"3 G7 delve"}},
+	} {
+		if got := short(Run(s, c.in)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// A sign-off is more than one short paragraph: a closing line opens it and
+// takes whatever follows (a second paragraph, a P.S., a quoted thread); lines
+// that are all the person's saved signature lines are one however long.
+func TestLint_SignOffShapesAreSkipped(t *testing.T) {
+	s := synthSet(t)
+	s.SignatureLines = []string{"Cheers,", "Jordan Sample"}
+	for name, in := range map[string]string{
+		"two paragraphs": "Cheers,\nJordan Sample\nSenior Program Manager\n\nOperations, delve again\n",
+		"P.S.":           "Cheers,\nJordan Sample\n\nP.S. We delve again.\n",
+		"quoted thread":  "Cheers,\nJordan Sample\n\nOn Mon, Dec 1, 2026, Lena Park wrote:\n> we delve again\n",
+		"notice":         "Cheers,\nJordan Sample\nSenior Program Manager\nThis message is confidential, so delve no further into it if it reached you by mistake.\n",
+	} {
+		if got := short(Run(s, "We should delve into it.\n\n"+in)); !reflect.DeepEqual(got, []string{"1 G7 delve"}) {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+	s.SignatureLines = []string{"Jordan Sample", "Senior Program Manager", "West Region Operations",
+		"Northwind Freight delve", "200 Dock Street, Suite 41", "Call 555 0142"}
+	in := "We should delve into it.\n\nJordan Sample\nSenior Program Manager\nWest Region Operations\n" +
+		"Northwind Freight delve\n200 Dock Street, Suite 41\n\nCall 555 0142\n"
+	if got := short(Run(s, in)); !reflect.DeepEqual(got, []string{"1 G7 delve"}) {
+		t.Errorf("saved lines of any length: got %v", got)
+	}
+}
+
+// A lone closing line with body text after it is not a sign-off: the text
+// below it is still checked.
+func TestLint_ClosingLineWithBodyAfterItIsNotASignOff(t *testing.T) {
+	s := synthSet(t)
+	s.SignatureLines = []string{"Cheers,", "Thanks!", "Jordan Sample"}
+	for name, c := range map[string]struct {
+		in   string
+		want []string
+	}{
+		"sample message in a document": {"Pilot plan\nJordan Sample, Ops planning\n\nThe sample reads:\n\nHi team,\n\nCheers,\nJordan Sample\n\n## Risks\n\nWe should delve into the setup cost.\n",
+			[]string{"13 G7 delve"}},
+		"a lone Thanks! opens a reply": {"Hi Lena,\n\nThanks!\nOne question, should we delve into the setup cost?\n\nThanks!\nJordan Sample\n",
+			[]string{"4 G7 delve"}},
+		"the writer's text after a quoted note": {"Hi Lena,\n\nThe note I will send:\n\nCheers,\nJordan Sample\n\nWe should delve into the setup cost.\n\nCheers,\nJordan Sample\n",
+			[]string{"8 G7 delve"}},
+		"one line, then a quoted thread": {"Hi Lena,\n\nCheers, Jordan Sample\n\nOn Mon, Dec 1, 2026, Lena Park wrote:\n> we should delve\n", nil},
+		"one line, then a P.S.":          {"Hi Lena,\n\nCheers, Jordan Sample\n\nP.S. We should delve.\n", nil},
+	} {
+		if got := short(Run(s, c.in)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// A document has a byline, not a sign-off: for a document (Set.Document)
+// only an ending made of the person's saved signature lines is skipped.
+func TestLint_DocumentSkipsOnlyAnEndingOfSavedLines(t *testing.T) {
+	s := synthSet(t)
+	s.Document = true
+	s.SignatureLines = []string{"Cheers,", "Jordan Sample", "Senior Program Manager", "Operations, delve again"}
+	head := "Pilot plan\nJordan Sample, Ops planning\n\n"
+	sample1 := "**Email 1**\nSubject: Week one\n\nHi team,\n\nCheers,\nJordan Sample\n\n"
+	for name, c := range map[string]struct {
+		in   string
+		want []string
+	}{
+		"a second sample email under its own Subject line": {head + sample1 +
+			"**Email 2**\nSubject: Week two\n\nWe should delve into it.\n\nCheers,\nJordan Sample\n\n## Risks\n\nWe delve again.\n",
+			[]string{"15 G7 delve", "22 G7 delve"}},
+		"a sample email, then a quoted note": {head + sample1 + "> We should delve into it.\n",
+			[]string{"12 G7 delve"}},
+		"a sample email, then a short list at the end": {head + sample1 + "Open items\n- delve into the vendor terms\n",
+			[]string{"13 G7 delve"}},
+		"a document ending in the saved signature lines": {head + "We should delve into it.\n\nCheers,\nJordan Sample\nSenior Program Manager\nOperations, delve again\n",
+			[]string{"4 G7 delve"}},
+	} {
+		if got := short(Run(s, c.in)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
 	}
 }

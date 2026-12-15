@@ -357,14 +357,33 @@ func (s *Server) CallTool(name string, args map[string]any) (text string, isErro
 	return text, isError, true
 }
 
+// selfExe is the running server's own path, and staleNotice asks the binary
+// there for its version; a test replaces each.
+var (
+	selfExe     = os.Executable
+	staleNotice = version.StaleServerNotice
+)
+
 // updateNotice is the one-line update sentence for the current user, or
-// "" when there's nothing pending or the home folder can't be found.
+// "" when there's nothing pending or the home folder can't be found. The
+// sentence for an installed update comes first; otherwise it says when
+// this running server is older than the binary now on disk. The second
+// step runs the binary on disk, one child process held to 2 seconds. That
+// is accepted: the only callers are byline_status, once per conversation,
+// and the unknown-argument rejection, a rare error where an old server
+// meeting a newer skill is the likely cause and the reconnect advice the fix.
 func updateNotice() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return version.UpdateNotice(os.Getenv, home)
+	if n := version.UpdateNotice(os.Getenv, home); n != "" {
+		return n
+	}
+	if exe, err := selfExe(); err == nil {
+		return staleNotice(exe, version.Version())
+	}
+	return ""
 }
 
 // runTool runs tool's argument checks and handler, and also reports

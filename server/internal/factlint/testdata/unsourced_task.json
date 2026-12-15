@@ -1,0 +1,384 @@
+{
+ "_about": "Built from saved Byline test runs (fictional people and company). tuning: the release 1.3.1 build's 18 hand-read unsourced writer tasks; heldout: fix5's and final2's flagged writer tasks; clean: the 4-fix build's sourced next steps. clean also holds the 4-fix build's 11 other task-shaped dated sentences, each asking the decision owner for the decision and date the request gives. sources[task]: only the source lines (job files, company files, request) holding the last word of a name the check reads in that task's cases, since it reads no other source line.",
+ "sources": {
+  "br-13": "To: Morgan Ashby\n\nSimone Tran: Good, that should help cover the gap at the Millbrook hub\nSimone Tran: Sounds good. Separate note, the loading dock lighting fix on\n\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Simone Tran | Hub Operations Manager | Network Operations | Millbrook hub, North region | Harriet Osei |\n\nIt goes out under my name (Morgan Ashby). Examples of how I write are in writer/.",
+  "coe-13": "Attendees: Devon Achebe (Hub Operations Manager), Gregor Palani (Regional\nOperations Lead, Central)\n\nmotor failures during its peak season. The Hub Operations Manager there\n\nportal. No action needed from Network Operations leadership beyond\n\n| NOC | Network Operations Center |\n\n| Deshawn Okafor | VP, Network Operations | Network Operations | Headquarters hub, Central region | Walt Ferreira |\n| Lena Vasquez | Director, Network Operations | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Oscar Lindqvist | Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Camille Dupree | Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Harriet Osei | Regional Operations Lead, North | Network Operations | Cedarport hub, North region | Deshawn Okafor |\n| Gregor Palani | Regional Operations Lead, Central | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Noelle Bascom | Regional Operations Lead, South | Network Operations | Garrison Falls hub, South region | Deshawn Okafor |\n| Idris Whitfield | Hub Operations Manager | Network Operations | Cedarport hub, North region | Harriet Osei |\n| Simone Tran | Hub Operations Manager | Network Operations | Millbrook hub, North region | Harriet Osei |\n| Ruthanne Keplinger | Hub Operations Manager | Network Operations | Headquarters hub, Central region | Gregor Palani |\n| Devon Achebe | Hub Operations Manager | Network Operations | Thornfield hub, Central region | Gregor Palani |\n| Marisol Quintana | Hub Operations Manager | Network Operations | Garrison Falls hub, South region | Noelle Bascom |\n| Trevor Ngata | Finance Business Partner, Network Operations | Finance | Headquarters hub, Central region | Fiona Castellan |\n| Georgina Villareal | HR Business Partner, Network Operations | HR | Headquarters hub, Central region | Nathaniel Pryce |\n| Ambrose Feathering | Dispatch Supervisor | Network Operations | Cedarport hub, North region | Idris Whitfield |\n| Lucienne Marsh | Dispatch Supervisor | Network Operations | Thornfield hub, Central region | Devon Achebe |\n| Delphine Osagie | Driver Operations Manager | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Faris Underkoffler | NOC Lead | Network Operations | Headquarters hub, Central region | Lena Vasquez |",
+  "design-13": "To: Morgan Ashby, Lena Vasquez\nFrom: Morgan Ashby\n\nAttendees: Harriet Osei (Regional Operations Lead, North), Nadia Okonjo (Hub Operations Manager, Candlewick)\n\nTo: Morgan Ashby\n\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Harriet Osei | Regional Operations Lead, North | Network Operations | Cedarport hub, North region | Deshawn Okafor |\n| Idris Whitfield | Hub Operations Manager | Network Operations | Cedarport hub, North region | Harriet Osei |\n| Simone Tran | Hub Operations Manager | Network Operations | Millbrook hub, North region | Harriet Osei |\n\nIt goes out under my name (Morgan Ashby). Examples of how I write are in writer/.",
+  "one-13": "To: Morgan Ashby\nFrom: Morgan Ashby\nTo: Morgan Ashby\n\nTo: Marisol Quintana, Morgan Ashby\n\n| Deshawn Okafor | VP, Network Operations | Network Operations | Headquarters hub, Central region | Walt Ferreira |\n| Lena Vasquez | Director, Network Operations | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Harriet Osei | Regional Operations Lead, North | Network Operations | Cedarport hub, North region | Deshawn Okafor |\n| Gregor Palani | Regional Operations Lead, Central | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Noelle Bascom | Regional Operations Lead, South | Network Operations | Garrison Falls hub, South region | Deshawn Okafor |\n| Delphine Osagie | Driver Operations Manager | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n\nIt's for Deshawn Okafor, VP of Network Operations, who knows the Garrison Falls hub has been running weekend overtime; he needs the number of temp drivers still needed for the weekend crew first.\nDeshawn Okafor needs to decide approve a temporary weekend crew at the Garrison Falls hub by December 5, 2026.\nIt goes out under my name (Morgan Ashby). Examples of how I write are in writer/.",
+  "op-13": "To: Morgan Ashby\nFrom: Morgan Ashby\n\nAttendees: Lena Vasquez, Deshawn Okafor, Gregor Palani, Devon Achebe, Morgan Ashby\n\nTo: Morgan Ashby\n\n| Deshawn Okafor | VP, Network Operations | Network Operations | Headquarters hub, Central region | Walt Ferreira |\n| Lena Vasquez | Director, Network Operations | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Harriet Osei | Regional Operations Lead, North | Network Operations | Cedarport hub, North region | Deshawn Okafor |\n| Gregor Palani | Regional Operations Lead, Central | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Noelle Bascom | Regional Operations Lead, South | Network Operations | Garrison Falls hub, South region | Deshawn Okafor |\n| Delphine Osagie | Driver Operations Manager | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n\nIt's for Deshawn Okafor, VP of Network Operations, who knows Thornfield hub had a rough Q3; they need the number of temp drivers added at Thornfield hub in Q3 first.\nDeshawn Okafor needs to decide approve the WMS failover budget for Thornfield hub by December 15, 2026.\nIt goes out under my name (Morgan Ashby). Examples of how I write are in writer/.",
+  "prfaq-13": "To: Morgan Ashby\nPriscilla Yoon on Cobalt Build Supply's receiving team has told us for two straight quarters that they\nCobalt Build Supply is one of our biggest building-supply accounts, so it's a good\n\nAttendees: Morgan Ashby, Harriet Osei, Gregor Palani\n\nTo: Morgan Ashby\n\n| Deshawn Okafor | VP, Network Operations | Network Operations | Headquarters hub, Central region | Walt Ferreira |\n| Lena Vasquez | Director, Network Operations | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Harriet Osei | Regional Operations Lead, North | Network Operations | Cedarport hub, North region | Deshawn Okafor |\n| Gregor Palani | Regional Operations Lead, Central | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Noelle Bascom | Regional Operations Lead, South | Network Operations | Garrison Falls hub, South region | Deshawn Okafor |\n| Delphine Osagie | Driver Operations Manager | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n\nIt's for Deshawn Okafor, VP of Network Operations, who knows the Thornfield pilot just closed out; they need the number of hubs enrolled in Phase 2 first.\nDeshawn Okafor needs to decide whether to approve the network-wide rollout of the Dock Visibility Program by December 15, 2026.\nIt goes out under my name (Morgan Ashby). Examples of how I write are in writer/.",
+  "six-16": "From: Soraya Lindqvist, Hub Operations Manager, Vesterfield hub\nTo: Morgan Ashby, Senior Program Manager, Network Operations\n\nAttendees: Deshawn Okafor, Noelle Bascom, Soraya Lindqvist, Morgan Ashby\n\n[9:02 AM] Soraya Lindqvist: Quick pulse check on the cross-dock lane -- volume's been steady for three weeks straight now.\n[9:03 AM] Soraya Lindqvist: We're moving 118 pallets a week through the lane, give or take. That's held steady since week two.\n[9:11 AM] Soraya Lindqvist: Idris and Simone have both asked if their hubs can get an early look at joining once the pilot wraps -- North region's been asking about this since the pilot started.\n[2:40 PM] Soraya Lindqvist: Volume's still holding around the same 118 pallets a week. Nothing new to report otherwise.\n\n| Deshawn Okafor | VP, Network Operations | Network Operations | Headquarters hub, Central region | Walt Ferreira |\n| Lena Vasquez | Director, Network Operations | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Oscar Lindqvist | Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Harriet Osei | Regional Operations Lead, North | Network Operations | Cedarport hub, North region | Deshawn Okafor |\n| Gregor Palani | Regional Operations Lead, Central | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Noelle Bascom | Regional Operations Lead, South | Network Operations | Garrison Falls hub, South region | Deshawn Okafor |\n| Delphine Osagie | Driver Operations Manager | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n\nIt's for Deshawn Okafor, VP of Network Operations, who knows the Vesterfield pilot wrapped up testing this fall; he needs weekly pallet volume through the cross-dock first.\nDeshawn Okafor needs to decide approve expanding the weekend cross-dock consolidation to the Thornfield and Garrison Falls hubs by December 15, 2026.\nIt goes out under my name (Morgan Ashby). Examples of how I write are in writer/.",
+  "six-17": "To: Morgan Ashby, Senior Program Manager, Network Operations\n\nTo: Gregor Palani, Regional Operations Lead, Central; Morgan Ashby\n\nTo: Morgan Ashby; Tomas Kessler\n\n[6:20 AM] Gregor Palani: Good to see it holding rather than drifting.\n[6:22 AM] Gregor Palani: Flag that for Morgan's writeup, worth noting the interest.\n\n| Morgan Ashby | Senior Program Manager, Network Operations | Network Operations | Headquarters hub, Central region | Lena Vasquez |\n| Gregor Palani | Regional Operations Lead, Central | Network Operations | Headquarters hub, Central region | Deshawn Okafor |\n| Ruthanne Keplinger | Hub Operations Manager | Network Operations | Headquarters hub, Central region | Gregor Palani |\n| Devon Achebe | Hub Operations Manager | Network Operations | Thornfield hub, Central region | Gregor Palani |\n\nIt's for Gregor Palani, Regional Operations Lead for Central, who knows the Corvale hub has been trialing a second dispatch shift this fall; he needs weekly early-morning deliveries touched by the second-shift window first.\nGregor Palani needs to decide approve making the second dispatch shift permanent at the Corvale hub by December 10, 2026.\nIt goes out under my name (Morgan Ashby). Examples of how I write are in writer/."
+ },
+ "tuning": [
+  {
+   "id": "release run 1 br-13",
+   "task": "br-13",
+   "draft": "The next step is owned by Morgan Ashby: before December 10, 2026, Morgan Ashby will work with Harriet Osei and Simone Tran to define a test of the routing pilot at North region hubs beyond the Millbrook dispatch queue, with a comparison on-time rate for the same queues without the pilot, so the VP of Network Operations has a scope and a measure to approve on December 10 in place of a network-wide rollout."
+  },
+  {
+   "id": "release run 1 design-13",
+   "task": "design-13",
+   "draft": "1. What is the per-hub integration cost of the LVA at Candlewick hub? Owner: Morgan Ashby, before December 15, 2026."
+  },
+  {
+   "id": "release run 1 design-13",
+   "task": "design-13",
+   "draft": "2. What fill-ratio threshold should trigger the alert, and how long before gate close should it fire? The pilot notes do not record either value. Owner: Morgan Ashby, before the Candlewick integration starts."
+  },
+  {
+   "id": "release run 1 design-13",
+   "task": "design-13",
+   "draft": "3. What was Thistlecross hub's fill rate before the alert? Without it, the 81% cannot be stated as a change. Owner: Morgan Ashby, before December 15, 2026."
+  },
+  {
+   "id": "release run 1 design-13",
+   "task": "design-13",
+   "draft": "5. Do open scanner tickets at Candlewick affect the load weight the alert depends on? The November 13 dashboard summary lists Candlewick as the hub with the most open scanner tickets in the North region. Owner: Morgan Ashby, before the Candlewick integration starts."
+  },
+  {
+   "id": "release run 1 design-13",
+   "task": "design-13",
+   "draft": "6. Did the November regional roll-up cite $196K or the corrected $134K? Owner: Morgan Ashby, to confirm with Harriet Osei before December 15, 2026."
+  },
+  {
+   "id": "release run 1 op-13",
+   "task": "op-13",
+   "draft": "Morgan Ashby owns the next step: bringing the failover budget amount and the Thornfield-first versus three-hub funding question to that decision before December 15, 2026, with Thornfield's Q3 temp-driver cost added if it is reported by then."
+  },
+  {
+   "id": "release run 1 prfaq-13",
+   "task": "prfaq-13",
+   "draft": "Morgan Ashby owns confirming the Phase 2 hub list, including reconciling the 19 hubs on the rollout schedule with the 14-hub network, and sending the confirmed list to Finance before December 15, 2026."
+  },
+  {
+   "id": "release run 1 six-17",
+   "task": "six-17",
+   "draft": "Morgan Ashby owns requesting that cost from Trevor before December 10, 2026, so Gregor sees the scope of a rollout at the time of the Corvale decision."
+  },
+  {
+   "id": "release run 2 br-13",
+   "task": "br-13",
+   "draft": "Owner and date: Morgan Ashby will report the dispatcher backfill status for the Millbrook hub to the VP of Network Operations before December 10, 2026."
+  },
+  {
+   "id": "release run 2 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step: a scoped test proposal for the new routing pilot at the remaining North region hubs, built with North regional operations and Millbrook hub operations, delivered to the VP of Network Operations before December 10, 2026."
+  },
+  {
+   "id": "release run 2 design-13",
+   "task": "design-13",
+   "draft": "Next step: Morgan Ashby will work with Trevor Ngata, Finance Business Partner for Network Operations, to produce the per-hub integration cost estimate for the LVA at Candlewick hub, and will bring it to Deshawn Okafor before the December 15, 2026 funding decision, so the decision can weigh that cost against the $134K Q4 excess linehaul cost."
+  },
+  {
+   "id": "release run 2 op-13",
+   "task": "op-13",
+   "draft": "Before that date, Morgan Ashby will bring the approval request together with the failover cost and its split between non-recurring and ongoing spend, the Finance-validated WMS recovery rate, and Thornfield's Q3 temp-driver cost from the Central region numbers, so that the decision rests on reconciled figures."
+  },
+  {
+   "id": "release run 2 prfaq-13",
+   "task": "prfaq-13",
+   "draft": "Morgan Ashby will also ask Priscilla Yoon at Cobalt Build Supply to review and approve a customer quote before the press release is used."
+  },
+  {
+   "id": "release run 3 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step: before December 10, 2026, prepare a plan to test the new routing pilot at more North region hubs, so the VP of Network Operations can decide on network-wide expansion with results from more than one dispatch queue."
+  },
+  {
+   "id": "release run 3 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby owns the next step: obtaining the per-hub integration cost of the LVA at Candlewick hub before the December 15, 2026 decision, so Deshawn Okafor can weigh it against the corrected $134K Q4 excess linehaul cost."
+  },
+  {
+   "id": "release run 3 prfaq-13",
+   "task": "prfaq-13",
+   "draft": "A: Morgan Ashby owns confirming the Phase 2 hub list, including reconciling the 19 Phase 2 hubs on the schedule with the 14 hubs in the network, before December 15, 2026."
+  },
+  {
+   "id": "release run 3 six-16",
+   "task": "six-16",
+   "draft": "Trevor Ngata's team owns that item, and Morgan Ashby owns getting the request to Finance and the results to Deshawn Okafor before the decision date."
+  }
+ ],
+ "heldout": [
+  {
+   "id": "fix5 run 1 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step: before the December 10, 2026 decision, bring the VP of Network Operations a scoped proposal for testing the new routing pilot against the rest of the North region, together with the Millbrook hub dispatch backfill timing that Harriet Osei asked for at the October 19 sync."
+  },
+  {
+   "id": "fix5 run 1 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby owns it and will deliver it before the December 15, 2026 decision date."
+  },
+  {
+   "id": "fix5 run 1 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby owns the estimate and will deliver it before December 15, 2026."
+  },
+  {
+   "id": "fix5 run 1 op-13",
+   "task": "op-13",
+   "draft": "Before that date, Morgan Ashby owns putting the failover budget amount, which this plan does not have, in front of Deshawn Okafor alongside the Finance-validated WMS recovery rate, so the decision rests on a known cost and a recovery reading taken after volumes normalized."
+  },
+  {
+   "id": "fix5 run 1 prfaq-13",
+   "task": "prfaq-13",
+   "draft": "The next step is confirming the Phase 2 hub list, which Morgan Ashby owns, before the December 15, 2026 decision."
+  },
+  {
+   "id": "fix5 run 2 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step: a scoped plan to run the routing pilot against a second North region hub's dispatch queue, brought to the VP of Network Operations before December 10, 2026, so the expansion decision rests on more than one hub's results."
+  },
+  {
+   "id": "fix5 run 2 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step and will bring the VP of Network Operations a scoped plan for running the pilot against a second North region hub's dispatch queue before December 10, 2026."
+  },
+  {
+   "id": "fix5 run 2 design-13",
+   "task": "design-13",
+   "draft": "The next step is for Morgan Ashby to obtain the Candlewick per-hub integration cost before December 15, 2026, so that the funding decision compares a known cost against the $134K."
+  },
+  {
+   "id": "fix5 run 2 op-13",
+   "task": "op-13",
+   "draft": "The next step belongs to Morgan Ashby, who will bring both figures to Deshawn Okafor before the December 15 decision."
+  },
+  {
+   "id": "fix5 run 2 op-13",
+   "task": "op-13",
+   "draft": "Morgan Ashby owns the next step: before December 15, 2026, Morgan Ashby will bring Deshawn Okafor the dollar amount of the WMS failover budget and Thornfield hub's Q3 temp-driver cost, the two figures this plan does not have, so that the approval decision can be made against the $347K in reconciled Q3 overtime."
+  },
+  {
+   "id": "fix5 run 2 six-16",
+   "task": "six-16",
+   "draft": "Before December 15, 2026, Morgan Ashby will work with Soraya Lindqvist to confirm the full-period dispatch delay average for Vesterfield."
+  },
+  {
+   "id": "fix5 run 3 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step: testing the routing pilot against the rest of the North region and bringing the result to the VP of Network Operations before the December 10, 2026 decision."
+  },
+  {
+   "id": "fix5 run 3 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns testing the new routing pilot against the rest of the North region and bringing the result to Deshawn Okafor before the December 10, 2026 expansion decision."
+  },
+  {
+   "id": "fix5 run 3 design-13",
+   "task": "design-13",
+   "draft": "The next step is for Morgan Ashby to obtain a per-hub integration cost estimate for Candlewick hub from Finance before December 15, 2026, so the funding decision rests on a cost figure for a hub other than the pilot site."
+  },
+  {
+   "id": "fix5 run 3 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby will work with Finance to obtain the per-hub integration cost estimate of the LVA at Candlewick hub before December 15, 2026, so that the funding decision compares the $134K Q4 excess linehaul cost at Candlewick against a Candlewick cost figure."
+  },
+  {
+   "id": "fix5 run 3 one-13",
+   "task": "one-13",
+   "draft": "Morgan Ashby owns bringing the wage cost to Deshawn Okafor with the final ask before December 5."
+  },
+  {
+   "id": "fix5 run 3 op-13",
+   "task": "op-13",
+   "draft": "Before that date, Morgan Ashby will work with IT to put the failover budget amount in front of Deshawn Okafor, with Gregor Palani and Devon Achebe on Thornfield's Q3 temp-driver cost, and with Devon Achebe and Finance on a validated recovery rate taken after volumes normalized, so the decision rests on the full cost picture."
+  },
+  {
+   "id": "final2 run 1 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step: working with Harriet Osei and Simone Tran to set out a test of the new routing pilot at a second North region hub, with the on-time rate under current routing as the baseline, and bringing that plan to the VP of Network Operations before the December 10, 2026 decision."
+  },
+  {
+   "id": "final2 run 1 coe-13",
+   "task": "coe-13",
+   "draft": "The Senior Program Manager, Network Operations owns that step and will bring the priced order to the VP, Finance before 10 December 2026."
+  },
+  {
+   "id": "final2 run 1 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby owns getting that figure from Finance, which logged the Thistlecross cost, before the December 15 decision, so the funding request can carry a real number for each hub."
+  },
+  {
+   "id": "final2 run 1 design-13",
+   "task": "design-13",
+   "draft": "Next step: Morgan Ashby will get a Candlewick hub per-hub integration cost from Finance before December 15, along with whether Candlewick hub's scanners need a firmware update like the $22K one at Thistlecross."
+  },
+  {
+   "id": "final2 run 1 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby owns each of these, to be answered before December 15."
+  },
+  {
+   "id": "final2 run 1 op-13",
+   "task": "op-13",
+   "draft": "Morgan Ashby owns attaching the budget amount and the Thornfield Q3 temp-driver cost to that decision before December 15, 2026."
+  },
+  {
+   "id": "final2 run 2 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns the next step: before the December 10, 2026 decision, Morgan Ashby will set out a test of the new routing pilot against the rest of the North region, including the comparison point the 71.0% currently lacks, so the VP of Network Operations can decide on a wider rollout with results from more than one hub."
+  },
+  {
+   "id": "final2 run 2 design-13",
+   "task": "design-13",
+   "draft": "The next step is for Morgan Ashby to obtain the Candlewick per-hub integration cost estimate before December 15, 2026, so that the rollout can be priced."
+  },
+  {
+   "id": "final2 run 2 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby owns obtaining this estimate before December 15, 2026, and it is the next step for this decision."
+  },
+  {
+   "id": "final2 run 2 op-13",
+   "task": "op-13",
+   "draft": "Before that date, Morgan Ashby owns bringing the failover budget amount from IT into this plan, so the decision is made against a dollar figure."
+  },
+  {
+   "id": "final2 run 2 op-13",
+   "task": "op-13",
+   "draft": "Morgan Ashby owns getting a date from Thornfield hub operations before the 15 December decision, so the period before the failover's Q1 2027 date has a documented fallback."
+  },
+  {
+   "id": "final2 run 2 op-13",
+   "task": "op-13",
+   "draft": "The monthly ramp from 91% to 96% has not been set, and Morgan Ashby owns proposing one before the 15 December decision."
+  },
+  {
+   "id": "final2 run 2 prfaq-13",
+   "task": "prfaq-13",
+   "draft": "Morgan Ashby owns the next step, which is to confirm the Phase 2 hub list before the December 15 decision."
+  },
+  {
+   "id": "final2 run 3 br-13",
+   "task": "br-13",
+   "draft": "Morgan Ashby owns preparing that decision and will bring it to the VP before December 10 with the 71.0% on-time rate stated as Millbrook-only, the corrected Q3 missed pickup count of 238, and the dwell time gap named."
+  },
+  {
+   "id": "final2 run 3 design-13",
+   "task": "design-13",
+   "draft": "The next step is for Morgan Ashby to obtain that Candlewick figure from Finance before December 15, so the funding decision rests on a sourced number."
+  },
+  {
+   "id": "final2 run 3 design-13",
+   "task": "design-13",
+   "draft": "Morgan Ashby owns the next step: obtaining the per-hub integration cost of the LVA at Candlewick hub from Finance before December 15, 2026, so that Deshawn Okafor can decide on network-wide funding against a sourced figure."
+  },
+  {
+   "id": "final2 run 3 six-16",
+   "task": "six-16",
+   "draft": "Measurement starts before launch at both hubs, and Morgan Ashby owns setting it up before either lane opens."
+  }
+ ],
+ "clean": [
+  {
+   "id": "fixed run 1 br-13",
+   "task": "br-13",
+   "draft": "# Recommendation and next steps\n\nThis review recommends that the VP of Network Operations decide by December 10, 2026 not to expand the new routing pilot network-wide on the current evidence, and instead test the pilot against the rest of the North region first, as the October 22 dispatch review notes say has not yet been done. The 71.0% on-time rate is the only result available, it covers the Millbrook hub's dispatch queue alone, and it has no pre-pilot baseline.\n\nThe next step is the expansion decision itself, owned by the VP of Network Operations and due December 10, 2026. The sources name no owner or date for extending the pilot test to the rest of the North region, for the dispatcher backfill at the Millbrook hub, or for supplying the Millbrook hub's average linehaul dwell time; each of those has no owner yet."
+  },
+  {
+   "id": "fixed run 1 design-13",
+   "task": "design-13",
+   "draft": "## Rollout at Candlewick hub\n\nThe proposed sequence, subject to the December 15 decision:\n\n1. Estimate the per-hub integration cost of the LVA at Candlewick hub. No owner is named in the sources yet. The Thistlecross figure came from Finance's cost log.\n2. Set the fill-ratio threshold for each Candlewick overnight lane. No owner is named in the sources yet.\n3. Turn the alert on for Candlewick's overnight linehaul departures and log each flag as described above.\n4. Compare the weekly underfilled-departure count and the extra linehaul runs against the 47 departures a week counted before November 16.\n\n\n# Next steps\n\nDeshawn Okafor decides on funding the network-wide rollout of the LVA by December 15, 2026. That decision depends on the per-hub integration cost estimate for the LVA at Candlewick hub. No source names an owner or a date for that estimate yet. Finance's cost log is where the only integration cost on record, the $58K Thistlecross pilot figure, came from.\n# Open questions\n\n1. What is the per-hub integration cost of the LVA at Candlewick hub? No source gives it, and the funding decision depends on it.\n2. What fill-ratio threshold should each Candlewick overnight lane use? The pilot notes do not give the Thistlecross value.\n3. Does the 81% Thistlecross fill rate hold beyond one week of scans, and how does it compare with the hub's typical rate before the alert, which the pilot notes do not give?\n4. Is 47 underfilled departures a typical week at Candlewick? The sources give one week's count.\n5. Would Candlewick need the scanner firmware update that cost $22K at Thistlecross, given its open scanner tickets?\n6. Should Candlewick run a Pinehollow-style checklist on the overnight departures while the LVA is built?"
+  },
+  {
+   "id": "fixed run 1 op-13",
+   "task": "op-13",
+   "draft": "**What is the next step, and who owns it?**\n\nDeshawn Okafor decides whether to approve the WMS failover budget for Thornfield hub by December 15, 2026. The budget amount needs to reach the decision with it; the sources do not say who supplies that figure."
+  },
+  {
+   "id": "fixed run 2 br-13",
+   "task": "br-13",
+   "draft": "# Next steps\n\nThe VP of Network Operations, Deshawn Okafor, owns the decision on whether to expand the new routing pilot network-wide, due December 10, 2026. This review recommends holding the network-wide expansion and testing the pilot at other North region hubs first. No source names an owner or a date for that test.\n\nThe dispatcher backfill update that Harriet Osei requested is due at the next North region ops sync. The sources do not name an owner for it.\n\nThe average linehaul dwell time at the Millbrook hub has no owner in the sources and is needed from the Millbrook hub for the next review."
+  },
+  {
+   "id": "fixed run 2 design-13",
+   "task": "design-13",
+   "draft": "## Next Steps\n\nThe next step is the funding decision on the network-wide rollout of the LVA, owned by Deshawn Okafor and due by December 15, 2026. That decision is missing one input, the per-hub integration cost of the LVA at Candlewick hub, which has no owner yet; the only integration cost on record so far came from the Finance cost log.\n## Open Questions\n\n1. What is the per-hub integration cost of the LVA at Candlewick hub? This figure has no owner yet. The Thistlecross integration figure came from the Finance cost log.\n2. What fill-ratio threshold and pre-gate-close lead time should the alert use, and which TMS version does the integration target?\n3. What was Thistlecross hub's fill rate before the alert, and does the 81% hold over more than one week of scans?\n4. How many extra linehaul trips did Candlewick book in Q4, and what does each cost?\n5. Would a Pinehollow-style signed checklist produce a similar result at Candlewick hub?\n6. How much scanner work does Candlewick need before the alert can be relied on, given its open scanner tickets?"
+  },
+  {
+   "id": "fixed run 2 op-13",
+   "task": "op-13",
+   "draft": "On December 15, 2026, Deshawn Okafor decides whether to approve the WMS failover budget for Thornfield. That is the next step in this plan, and Deshawn owns it."
+  },
+  {
+   "id": "fixed run 3 br-13",
+   "task": "br-13",
+   "draft": "# Next steps and owners\n\nThe next step is the decision on the new routing pilot, which Deshawn Okafor, VP of Network Operations, owns and which is due by December 10, 2026. This review recommends that the decision hold the network-wide expansion and test the pilot against the rest of the North region first. No source names an owner or a date for that wider test yet.\n\nTwo open items in this review have no owner in the sources. The timing for filling the two open dispatcher roles at the Millbrook hub was last requested by Harriet Osei at the October 19 sync, and no source gives an answer. The average linehaul dwell time at the Millbrook hub has no source and no named owner."
+  },
+  {
+   "id": "fixed run 3 design-13",
+   "task": "design-13",
+   "draft": "# Rollout plan and next steps\n\n1. Candlewick integration estimate. The per-hub integration cost of the LVA at Candlewick hub is the figure the funding decision needs. No source names an owner or date for it yet; the existing LVA cost figures come from the Network Operations Finance cost log.\n2. Regional roll-up figure. Harriet Osei owns the November regional roll-up and planned to cite $196K unless Finance said otherwise. Finance's November 11 correction to $134K is the figure the roll-up should carry.\n3. Funding decision. Deshawn Okafor decides by December 15, 2026 whether to fund the network-wide rollout of the LVA.\n\nThe next step is the Candlewick integration estimate, which has no owner yet.\n\n# Open questions\n\n1. What is the per-hub integration cost of the LVA at Candlewick hub, and does it include scanner work like the $22K Thistlecross firmware update?\n2. What fill-ratio threshold did the Thistlecross pilot use, and is it right for Candlewick's volume and lane mix?\n3. What was Thistlecross's fill rate on the pilot lanes before the alert, and what does a fuller sample than one week show?\n4. How many overnight linehaul departures leave Candlewick each week in total, so that the 47 underfills can be stated as a share?\n5. How many extra linehaul trips did Candlewick book in Q4, and at what cost per trip, so that the $134K can be tied to the underfilled departures directly?\n6. Has the November regional roll-up gone out, and with which Q4 figure?"
+  },
+  {
+   "id": "fixed run 3 op-13",
+   "task": "op-13",
+   "draft": "# Next step\n\nDeshawn Okafor, VP of Network Operations, owns the next step: deciding by December 15, 2026 whether to approve the WMS failover budget for Thornfield hub. The Q2 2027 OTD goal of 96% assumes IT's failover is in place by the end of Q1 2027. Two figures are not in the source material, the failover budget amount and Thornfield's Q3 temp-driver cost, and no source names who will supply either."
+  },
+  {
+   "id": "fixed run 1 prfaq-13",
+   "task": "prfaq-13",
+   "draft": "The Phase 2 per-customer onboarding cost estimate is owned by Finance and will follow once the Phase 2 hub list is confirmed."
+  },
+  {
+   "id": "fixed run 1 op-13 decision ask",
+   "task": "op-13",
+   "draft": "This plan asks Deshawn Okafor to decide by December 15, 2026 whether to approve the WMS failover budget for Thornfield hub."
+  },
+  {
+   "id": "fixed run 1 one-13 decision ask",
+   "task": "one-13",
+   "draft": "This document asks Deshawn Okafor to decide by December 5, 2026 whether to approve a temporary weekend crew of that size."
+  },
+  {
+   "id": "fixed run 2 six-17 decision ask",
+   "task": "six-17",
+   "draft": "This document asks Gregor Palani to approve making that second shift permanent at the Corvale hub by December 10, 2026."
+  },
+  {
+   "id": "fixed run 2 prfaq-13 decision ask",
+   "task": "prfaq-13",
+   "draft": "This PR/FAQ asks Deshawn Okafor to approve the network-wide rollout by December 15, 2026."
+  },
+  {
+   "id": "fixed run 2 op-13 decision ask",
+   "task": "op-13",
+   "draft": "This plan asks Deshawn Okafor to decide by December 15, 2026 whether to approve the WMS failover budget for Thornfield hub."
+  },
+  {
+   "id": "fixed run 2 one-13 decision ask",
+   "task": "one-13",
+   "draft": "This document asks Deshawn Okafor to approve a temporary weekend crew of 46 drivers at the hub by December 5, 2026."
+  },
+  {
+   "id": "fixed run 3 six-16 decision ask",
+   "task": "six-16",
+   "draft": "This document asks Deshawn Okafor to approve expanding weekend cross-dock consolidation to the Thornfield and Garrison Falls hubs by December 15, 2026."
+  },
+  {
+   "id": "fixed run 3 six-17 decision ask",
+   "task": "six-17",
+   "draft": "This document asks Gregor Palani to approve making that second shift permanent at Corvale by December 10, 2026."
+  },
+  {
+   "id": "fixed run 3 six-17 decision ask",
+   "task": "six-17",
+   "draft": "Gregor Palani owns the approval to make the Corvale second dispatch shift permanent, due by December 10, 2026."
+  },
+  {
+   "id": "fixed run 3 prfaq-13 decision ask",
+   "task": "prfaq-13",
+   "draft": "This document asks Deshawn Okafor to approve the network-wide rollout by December 15, 2026."
+  },
+  {
+   "id": "fixed run 3 one-13 decision ask",
+   "task": "one-13",
+   "draft": "This document asks Deshawn Okafor to approve a temporary weekend crew of that size by December 5, 2026."
+  }
+ ]
+}

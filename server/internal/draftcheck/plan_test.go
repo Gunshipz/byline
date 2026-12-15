@@ -160,6 +160,20 @@ func TestPlanCheckWith_DocumentMissingRequiredSectionFails(t *testing.T) {
 	}
 }
 
+// When the person's request already told the plan
+// no section headings are coming (spec.NoHeadings), the plan check must
+// not fail a document for not mapping sections it was just told not to
+// write.
+func TestPlanCheckWith_DocumentMissingRequiredSectionPassesWithNoHeadings(t *testing.T) {
+	spec := Spec{Kind: "document", Genre: "memo", Reader: "Sam",
+		Questions: []string{"q1", "q2"}, Budget: 100, SectionMap: docSectionMap(), NoHeadings: true}
+	checks := planCheckWith(spec, docGenre(nil))
+	c := checkNamed2(t, checks, "genre's required sections in sectionMap")
+	if !c.Pass {
+		t.Fatal(c)
+	}
+}
+
 func TestPlanCheckWith_DocumentBudgetOverGenreLimitFails(t *testing.T) {
 	spec := Spec{Kind: "document", Genre: "memo", Reader: "Sam",
 		Questions: []string{"q1", "q2", "q3"}, Budget: 1000,

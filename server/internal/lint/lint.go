@@ -44,6 +44,26 @@ var (
 	listSkipRe       = regexp.MustCompile(`^\s*[-*\d|#>]`)
 	colonPayoffRe    = regexp.MustCompile(`^([A-Z][^:.\n]{8,60}):\s+([a-z][^.\n]{15,})\.?$`)
 	andOrRe          = regexp.MustCompile(`\b(?:and|or)\b`)
+
+	// Added with the bia-writing port. Each is deterministic and narrow;
+	// the wider versions of these tells stay judgment rules.
+	//
+	// pseudoCleftRe: "What I want us to test is", "What you need is",
+	// "The thing I'd test is" at the start of a sentence or line.
+	pseudoCleftRe = regexp.MustCompile(`(?i)(?:^|[.!?]\s+)(?:\W*)(what (?:i|we) (?:want|need|think|mean)(?: (?:us|you|them))?(?: to)?\b[^.:!?\n]{0,60}?\bis\b|what (?:you|she|he|they|the reader|the team) needs?\b[^.:!?\n]{0,40}?\bis\b|the thing (?:i|we)(?:'d| would| want to| need to)? \w+ is\b)`)
+	// announceLeadInRe: a whole line that only announces what follows.
+	announceLeadInRe = regexp.MustCompile(`(?i)^\W*(?:what i (?:want|need)|what we (?:want|need)|here'?s why|here is why|here'?s the thing|the short version|the bottom line|the upshot)(?: [^.!?:]{0,25})?:\s*\**\s*$`)
+	// semicolonPunchlineRe: "...; that is the point." A semicolon that
+	// sets up a one-line verdict.
+	semicolonPunchlineRe = regexp.MustCompile(`(?i);\s+(?:and )?(?:that|this|it)(?:'s| is| was) (?:the (?:point|whole point|part|difference|problem|catch|key|trick)|exactly (?:the|what)|not (?:an? )?\w+)\b[^;]{0,40}[.!]`)
+	// modelOpenerRe: openers language models reach for.
+	modelOpenerRe = regexp.MustCompile(`(?i)\bwhat sets\b[^.?!\n]{1,60}?\bapart\b|\bthe key (?:advantage|differentiator|takeaway) is\b|\bwhat(?:'s| is) noteworthy is\b|\bwe(?:'re| are) not just talking about\b|\bwhat makes\b[^.?!\n]{1,40}?\bparticularly valuable\b`)
+	// dashVariantRe: a spaced en dash or a spaced double hyphen does the
+	// same job as an em dash.
+	dashVariantRe = regexp.MustCompile(`\s–\s|\s--\s`)
+	// inlineCodeRe and fenceRe mask code from every check.
+	inlineCodeRe = regexp.MustCompile("`[^`\\n]+`")
+	fenceRe      = regexp.MustCompile("^\\s*(?:```|~~~)")
 )
 
 // curlyReplacer (I1) maps curly quotes to straight ones, the way Node's old
@@ -63,6 +83,8 @@ func Run(set *rules.Set, text string) []Violation {
 		if r.Autofix {
 			continue
 		}
+		var ruleHits []Violation
+		var spans [][2]int
 		for _, s := range r.Strings {
 			if strings.Contains(s, "\n") {
 				continue // handled by newlineRuleHits
@@ -72,11 +94,19 @@ func Run(set *rules.Set, text string) []Violation {
 				if inRegions(regions, loc[0]) || inMetaQuote(text, sentences, loc[0], loc[1]) {
 					continue
 				}
-				hits = append(hits, Violation{
+				ruleHits = append(ruleHits, Violation{
 					RuleID: r.ID, Family: r.Family, Name: r.Name,
 					Line: lineOf(text, loc[0]), Match: text[loc[0]:loc[1]],
 					String: s, Fix: r.Fix,
 				})
+				spans = append(spans, [2]int{loc[0], loc[1]})
+			}
+		}
+		// A longer string of the same rule swallows a shorter one that
+		// sits inside it ("verified, not inferred" and "not inferred").
+		for i, h := range ruleHits {
+			if !containedInOther(spans, i) {
+				hits = append(hits, h)
 			}
 		}
 	}
@@ -91,6 +121,21 @@ func Run(set *rules.Set, text string) []Violation {
 		return hits[i].RuleID < hits[j].RuleID
 	})
 	return hits
+}
+
+// containedInOther reports whether spans[i] lies inside another span (a
+// strictly larger one, or an equal one that comes earlier).
+func containedInOther(spans [][2]int, i int) bool {
+	a := spans[i]
+	for j, b := range spans {
+		if j == i || b[0] > a[0] || b[1] < a[1] {
+			continue
+		}
+		if b[0] < a[0] || b[1] > a[1] || j < i {
+			return true
+		}
+	}
+	return false
 }
 
 // lineOf is the 1-based line number of byte offset idx in text.
@@ -147,6 +192,32 @@ func regions(text string, set *rules.Set) [][2]int {
 	if hloc := headerRe.FindStringIndex(text); hloc != nil {
 		out = append(out, [2]int{hloc[0], hloc[1]})
 	}
+	return append(out, codeRegions(text)...)
+}
+
+// codeRegions are the fenced code blocks and inline backtick spans in
+// text: a command or a code sample is not prose, so no check reads it.
+func codeRegions(text string) [][2]int {
+	var out [][2]int
+	offset, fenceStart := 0, -1
+	for _, ln := range strings.SplitAfter(text, "\n") {
+		if fenceRe.MatchString(ln) {
+			if fenceStart < 0 {
+				fenceStart = offset
+			} else {
+				out = append(out, [2]int{fenceStart, offset + len(ln)})
+				fenceStart = -1
+			}
+		} else if fenceStart < 0 {
+			for _, loc := range inlineCodeRe.FindAllStringIndex(ln, -1) {
+				out = append(out, [2]int{offset + loc[0], offset + loc[1]})
+			}
+		}
+		offset += len(ln)
+	}
+	if fenceStart >= 0 {
+		out = append(out, [2]int{fenceStart, len(text)})
+	}
 	return out
 }
 
@@ -156,14 +227,16 @@ func regions(text string, set *rules.Set) [][2]int {
 var dashOnlyRe = regexp.MustCompile(`^\n\s*--\s*$`)
 
 // firstSignatureStart is the earliest signature-region start in text: the
-// earliest match of set's explicit signature lines or the Manager/Sr.
-// Manager cues (unconditional), or a lone "--" separator line, gated by
-// M4 — a real sign-off only when 4 or fewer short lines (6 words or
-// fewer each) follow it, not a mid-document rule such as a markdown
-// divider. Returns -1 when nothing qualifies.
+// earliest match of set's explicit signature lines, the Manager/Sr.
+// Manager cues or a lone "--" separator line that opens a real sign-off
+// (textutil.ClosingBlock), so a byline under a title or a sentence starting
+// with the writer's name is not one.
+// A lone "--" is also gated by M4: a real sign-off only when 4 or fewer
+// short lines (6 words or fewer each) follow it, not a mid-document rule
+// such as a markdown divider. Returns -1 when nothing qualifies.
 func firstSignatureStart(text string, set *rules.Set) int {
 	for _, loc := range signatureRegex(set).FindAllStringIndex(text, -1) {
-		if !dashOnlyRe.MatchString(text[loc[0]:loc[1]]) || dashHasShortTail(text[loc[1]:]) {
+		if (!dashOnlyRe.MatchString(text[loc[0]:loc[1]]) || dashHasShortTail(text[loc[1]:])) && textutil.ClosingBlock(text[loc[0]:], set.SignatureLines, set.Document) {
 			return loc[0]
 		}
 	}
@@ -218,12 +291,18 @@ func inRegions(regions [][2]int, i int) bool {
 // matched phrase rather than using it, but that window was wide enough to
 // span unrelated sentences: ordinary prose using a transition phrase like
 // "instead of" silenced real hits on an unrelated sentence nearby.
-func inMetaQuote(text string, sentences []textutil.Piece, start, _ int) bool {
+func inMetaQuote(text string, sentences []textutil.Piece, start, end int) bool {
 	piece := sentenceContaining(text, sentences, start)
 	if insideQuotedSpan(piece.Text, start-piece.Start) {
 		return true
 	}
-	return metaCuesRe.MatchString(piece.Text)
+	// A cue inside the match itself ("instead of guessing" holds "instead
+	// of") is the banned phrase, not talk about it, so only the text before
+	// and after the match is searched, each side on its own so a cue can't
+	// form across the gap. Both offsets are clamped: a rule string with a
+	// leading space can match in the gap between two sentences.
+	s, e := min(start-piece.Start, len(piece.Text)), min(end-piece.Start, len(piece.Text))
+	return metaCuesRe.MatchString(piece.Text[:s]) || metaCuesRe.MatchString(piece.Text[e:])
 }
 
 // sentenceContaining returns whichever of sentences holds byte offset idx
@@ -312,6 +391,21 @@ func structuralHits(text string, regions [][2]int, set *rules.Set) []Violation {
 		}
 		if m := doubledRatherRe.FindString(ln); m != "" {
 			push("doubled_rather", i+1, m)
+		}
+		if loc := pseudoCleftRe.FindStringIndex(ln); loc != nil && !inRegions(regions, lineStart+loc[0]) {
+			push("pseudo_cleft", i+1, strings.TrimLeft(ln[loc[0]:loc[1]], ".!? \t"))
+		}
+		if announceLeadInRe.MatchString(ln) {
+			push("announce_lead_in", i+1, trimmed)
+		}
+		if loc := semicolonPunchlineRe.FindStringIndex(ln); loc != nil && !inRegions(regions, lineStart+loc[0]) {
+			push("semicolon_punchline", i+1, ln[loc[0]:loc[1]])
+		}
+		if loc := modelOpenerRe.FindStringIndex(ln); loc != nil && !inRegions(regions, lineStart+loc[0]) {
+			push("model_opener", i+1, ln[loc[0]:loc[1]])
+		}
+		if loc := dashVariantRe.FindStringIndex(ln); loc != nil && !inRegions(regions, lineStart+loc[0]) {
+			push("em_dash_variants", i+1, strings.TrimSpace(ln[loc[0]:loc[1]]))
 		}
 	}
 

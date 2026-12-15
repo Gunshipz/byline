@@ -247,25 +247,33 @@ func checkDocument(text string, spec Spec, set *genres.Set) Result {
 		// appendix excerpt shouldn't fail it, same reason lengthLimitsCheck
 		// and namedOwnersCheck read masked text (review finding).
 		persuasionCheck(maskedBody, intent),
-		requiredSectionsInOrderCheck(genre, top),
+		requiredSectionsInOrderCheck(genre, top, spec.NoHeadings),
 		lengthLimitsCheck(masked, genre, top, bodyWC),
 		noBulletsInNarrativeCheck(masked, genre, top),
 		namedOwnersCheck(masked, top),
 		vagueWordsCheck(maskedBody, genre),
 		undefinedAcronymsCheck(maskedBody, set, genre),
-		longSentencesCheck(maskedBody, genre),
+		longSentencesCheck(maskedBody, genre.SentenceCap),
 		// maskedBody, not body: an "Appendix A" mention sitting only
 		// inside a fenced code example isn't a real cross-reference,
 		// same reason every other body-scoped check above reads masked
 		// text (review finding).
 		unreferencedAppendicesCheck(maskedBody, genre, top),
+		// masked, not maskedBody: a date or a confidentiality marking
+		// commonly sits in a footer or front matter the appendix cut
+		// would otherwise exclude, so these two read the whole document.
+		dateCheck(masked),
+	}
+	// Only a genre whose own guide asks for the marking is checked for it.
+	if genre.RequiresConfidentialityMarking {
+		checks = append(checks, confidentialityMarkingCheck(masked, set))
 	}
 	if genre.RequiresRecommendation {
 		// masked, not text: this is a hard check too, so an example
 		// recommend/propose word or hedge inside a fenced code block in
 		// Purpose or Proposal shouldn't decide it (same gap as the other
 		// hard checks above).
-		checks = append(checks, recommendationCheck(genre, masked, top))
+		checks = append(checks, recommendationCheck(genre, masked, top, spec.NoHeadings))
 	}
 	return finishResult(spec.Reader, text, bodyWC, checks)
 }
@@ -274,7 +282,18 @@ func checkDocument(text string, spec Spec, set *genres.Set) Result {
 // section's first matching top-level, non-appendix heading must exist,
 // and those positions must rise in the genre's own order. Extra sections
 // may sit between them.
-func requiredSectionsInOrderCheck(genre *genres.Genre, top []mdHeading) Check {
+//
+// noHeadings is spec.NoHeadings: the person's own request explicitly
+// asked for no section headings, so a genre's
+// required sections can never show up as the literal headings this
+// check otherwise looks for. The check passes instead of blocking a
+// draft that correctly kept the format the person asked for; the
+// genre's other hard checks (budget, bullets, length) still run on the
+// full body either way.
+func requiredSectionsInOrderCheck(genre *genres.Genre, top []mdHeading, noHeadings bool) Check {
+	if noHeadings {
+		return Check{Name: "required sections in order", Pass: true, Detail: []string{"no section headings requested; not checked by heading"}}
+	}
 	var sectionHeadings []mdHeading
 	for _, h := range top {
 		if !isAppendixHeading(genre, h.text) {
@@ -477,7 +496,21 @@ func holdsPlainRecommendation(content string) bool {
 // only when the genre sets requiresRecommendation: its Purpose and its
 // Proposal sections (found the same way sectionWords finds a section's
 // content) must each hold a plain recommendation.
-func recommendationCheck(genre *genres.Genre, text string, top []mdHeading) Check {
+//
+// noHeadings is spec.NoHeadings (see requiredSectionsInOrderCheck):
+// with no section headings to look a Purpose or a Proposal up by, the
+// check instead asks whether the document states a plain recommendation
+// anywhere in its body -- looser than the per-section check (it can't
+// require the recommendation to appear twice, once framed as the ask
+// and once as the call), but it still fails a document that never
+// states one at all.
+func recommendationCheck(genre *genres.Genre, text string, top []mdHeading, noHeadings bool) Check {
+	if noHeadings {
+		if holdsPlainRecommendation(text) {
+			return Check{Name: "recommends plainly, in Purpose and Proposal", Pass: true, Detail: []string{"no section headings requested; the document states a plain recommendation"}}
+		}
+		return Check{Name: "recommends plainly, in Purpose and Proposal", Pass: false, Detail: []string{"no section headings requested, and no plain recommendation found anywhere in the document"}}
+	}
 	var missing []string
 	for _, name := range []string{"Purpose", "Proposal"} {
 		sec := sectionNamed(genre, name)
@@ -558,19 +591,140 @@ func wordMatcher(term string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(term) + `\b`)
 }
 
+// countWordAlt is every number word a heading might use as a count.
+const countWordAlt = `one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred`
+
+// countedWordRe finds a count (a number word, or one to three digits, so a
+// year isn't one) and the word after it.
+var countedWordRe = regexp.MustCompile(`(?i)\b(\d{1,3}|` + countWordAlt + `)\s+([a-z]+)`)
+
+// notCountedNouns are words that follow a number without being what it
+// counts ("one of", "two and"); durationNouns are what a time span counts.
+var notCountedNouns = map[string]bool{"of": true, "and": true, "or": true, "to": true, "the": true, "a": true, "an": true,
+	"is": true, "in": true, "on": true, "for": true, "with": true, "at": true, "by": true, "than": true, "more": true, "less": true, "per": true}
+var durationNouns = map[string]bool{"days": true, "weeks": true, "months": true, "years": true, "hours": true, "minutes": true, "quarters": true}
+
+// isPluralNoun is a rough test: ends in s, but not ss, us or is.
+func isPluralNoun(w string) bool {
+	return len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") && !strings.HasSuffix(w, "us") && !strings.HasSuffix(w, "is")
+}
+
+// headingCountProblem says what is wrong with heading when its label is a
+// count, or "" when it's fine. Two shapes: only a count, an optional modifier
+// and a plural noun ("Six themes", "Twelve open questions"); or counts
+// strung together after commas ("1 Setup: one account, three kinds of file").
+// A count that says what it counts ("Three options considered"), a year, a
+// numbered section ("2 Results"), a time span and a range stay quiet.
+// shortcut: these two shapes in headings only; a count in running prose is
+// left to the writing rules. Upgrade if real headings slip through.
+func headingCountProblem(heading string) string {
+	fields := strings.Fields(strings.Trim(heading, "*_` #"))
+	h := strings.Join(fields, " ")
+	if n := len(fields); n == 2 || n == 3 {
+		last := strings.ToLower(fields[n-1])
+		// A digit followed by a capital numbers a section ("2 Results").
+		numbered := fields[0][0] >= '0' && fields[0][0] <= '9' && fields[1][0] >= 'A' && fields[1][0] <= 'Z'
+		if m := countedWordRe.FindStringSubmatchIndex(h); m != nil && m[0] == 0 && !numbered && isPluralNoun(last) && !durationNouns[last] &&
+			(n == 2 || !notCountedNouns[strings.ToLower(fields[1])]) {
+			return "the label is a count; use the plain noun, or the items"
+		}
+	}
+	counted := 0
+	for i, m := range countedWordRe.FindAllStringSubmatchIndex(h, -1) {
+		if notCountedNouns[strings.ToLower(h[m[4]:m[5]])] {
+			continue
+		}
+		// A leading bare number that numbers the section ("1 Setup") isn't a count.
+		if i == 0 && m[0] == 0 && h[m[2]] >= '0' && h[m[2]] <= '9' && !isPluralNoun(strings.ToLower(h[m[4]:m[5]])) {
+			continue
+		}
+		counted++
+	}
+	if counted >= 2 && strings.Contains(h, ",") {
+		return "counts strung together in a heading; use the plain noun, or the items"
+	}
+	return ""
+}
+
+// backRefOpeners are the words that, opening a paragraph, stand for something
+// in an earlier one; backRefSkip are the words after "this" that name a time or
+// the document itself ("This week", "This memo"), which point at nothing earlier.
+var backRefOpeners = map[string]bool{"this": true, "these": true, "those": true, "that": true, "it": true,
+	"they": true, "them": true, "both": true, "such": true}
+var backRefSkip = map[string]bool{"week": true, "month": true, "quarter": true, "year": true, "sprint": true,
+	"document": true, "memo": true, "doc": true, "paper": true, "note": true, "plan": true, "page": true, "report": true, "section": true, "proposal": true}
+
+// dummyItVerbs follow a dummy "It" ("It took 41 minutes"), which stands for nothing earlier.
+var dummyItVerbs = map[string]bool{"take": true, "takes": true, "took": true, "taking": true}
+
+var firstWordsRe = regexp.MustCompile(`^[^A-Za-z]*([A-Za-z]+)(?:[^A-Za-z]+([A-Za-z]+))?`)
+var numberedLineRe = regexp.MustCompile(`^\s*\d+[.)]\s`)
+var calloutQuoteRe = regexp.MustCompile(`(?m)^[> \t]+`)
+var calloutMarkerRe = regexp.MustCompile(`^\[![A-Za-z]+\]\s*`)
+
 // vagueWordsCheck is advisory check (a): the genre's vagueWords, matched
 // whole-word and case-insensitive in the body, with a count for each one
-// found.
+// found. It also lists two wordings that name nothing: a heading whose label
+// is a count where a plain noun would do (a genre's own section names, such as
+// "Five Whys", are never second-guessed), and a section's first paragraph or a
+// callout that opens on a pronoun or demonstrative pointing at an earlier
+// paragraph, so it can't stand alone. body is the code-fence-blanked body.
+// A presentation script is spoken, so the opener part skips it; a one-line date
+// line is not a paragraph the next section can point back at.
+// shortcut: the opener part can't tell "This" pointing back from "This" naming
+// the document in a later section, and it keys on the genre id "presentation-script"
+// (upgrade to a genres.json field if a second spoken genre appears); read each hit.
 func vagueWordsCheck(body string, genre *genres.Genre) Check {
 	var detail []string
-	found := false
 	for _, w := range genre.VagueWords {
 		n := len(wordMatcher(w).FindAllString(body, -1))
 		if n > 0 {
-			found = true
 			detail = append(detail, fmt.Sprintf("%q: %d", w, n))
 		}
 	}
+	for _, h := range mdHeadings(body) {
+		if matchingSection(genre, h.text) != nil {
+			continue
+		}
+		if why := headingCountProblem(h.text); why != "" {
+			detail = append(detail, fmt.Sprintf("heading %q: %s", h.text, why))
+		}
+	}
+	sectionStart, seenText := false, false
+	blocks := paraSplitRe.Split(body, -1)
+	if genre.ID == "presentation-script" {
+		blocks = nil
+	}
+	for _, block := range blocks {
+		lines := strings.Split(strings.TrimSpace(block), "\n")
+		for len(lines) > 0 && isHeadingLine(lines[0]) {
+			sectionStart = true
+			lines = lines[1:]
+		}
+		text := strings.TrimSpace(strings.Join(lines, "\n"))
+		if text == "" {
+			continue
+		}
+		first := strings.TrimSpace(lines[0])
+		callout := strings.HasPrefix(first, ">")
+		if !callout && (isBulletLine(first) || isTableLine(first) || numberedLineRe.MatchString(first)) {
+			sectionStart, seenText = false, true
+			continue
+		}
+		if callout {
+			text = calloutMarkerRe.ReplaceAllString(calloutQuoteRe.ReplaceAllString(text, ""), "")
+		} else if !strings.Contains(text, "\n") && len(strings.Fields(text)) <= 12 && !strings.HasSuffix(text, ".") && dateRe.MatchString(text) {
+			continue // a date line
+		}
+		// The document's own first paragraph has nothing before it to point back at.
+		if m := firstWordsRe.FindStringSubmatch(text); (sectionStart || callout) && seenText && m != nil &&
+			backRefOpeners[strings.ToLower(m[1])] && !backRefSkip[strings.ToLower(m[2])] &&
+			!(strings.EqualFold(m[1], "it") && dummyItVerbs[strings.ToLower(m[2])]) {
+			detail = append(detail, fmt.Sprintf("%q opens on %q, which points back at an earlier paragraph", excerptAround(text, 0, 0), m[1]))
+		}
+		sectionStart, seenText = false, true
+	}
+	found := len(detail) > 0
 	if !found {
 		detail = []string{"none found"}
 	}
@@ -761,10 +915,11 @@ func isBulletLine(line string) bool {
 var thematicBreakRe = regexp.MustCompile(`^\s*([-*_])(?:\s*[-*_]){2,}\s*$`)
 
 // longSentencesCheck is advisory check (c): sentences in the body over
-// the genre's sentenceCap words, skipping headings, table lines and
-// bullets. Reports the count and up to 3 excerpts of their first 12 words.
-func longSentencesCheck(body string, genre *genres.Genre) Check {
-	if genre.SentenceCap <= 0 {
+// sentenceCap words (a document's genre cap; a reply's or message's is
+// messageSentenceCap), skipping headings, table lines and bullets. Reports
+// the count and up to 3 excerpts of their first 12 words.
+func longSentencesCheck(body string, sentenceCap int) Check {
+	if sentenceCap <= 0 {
 		return Check{Name: "long sentences", Pass: true, Detail: []string{"no sentence cap set for this genre"}, Advisory: true}
 	}
 	var over []string
@@ -783,7 +938,7 @@ func longSentencesCheck(body string, genre *genres.Genre) Check {
 			continue
 		}
 		fields := strings.Fields(t)
-		if len(words(t)) <= genre.SentenceCap {
+		if len(words(t)) <= sentenceCap {
 			continue
 		}
 		count++
@@ -798,7 +953,7 @@ func longSentencesCheck(body string, genre *genres.Genre) Check {
 	if count == 0 {
 		return Check{Name: "long sentences", Pass: true, Detail: []string{"none found"}, Advisory: true}
 	}
-	detail := append([]string{fmt.Sprintf("%d sentence(s) over %d words", count, genre.SentenceCap)}, over...)
+	detail := append([]string{fmt.Sprintf("%d sentence(s) over %d words", count, sentenceCap)}, over...)
 	return Check{Name: "long sentences", Pass: false, Detail: detail, Advisory: true}
 }
 
@@ -843,4 +998,66 @@ func unreferencedAppendicesCheck(body string, genre *genres.Genre, top []mdHeadi
 		detail = append(detail, fmt.Sprintf("%q is never mentioned in the body", h))
 	}
 	return Check{Name: "unreferenced appendices", Pass: false, Detail: detail, Advisory: true}
+}
+
+// monthNameAlt is every English month name and its common abbreviation,
+// for dateRe below.
+const monthNameAlt = `Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?`
+
+// dateRe matches a calendar date written any of the common ways a
+// document names one: ISO (2026-12-02), numeric (12/2/2026), "December
+// 2, 2026", or "2 December 2026".
+var dateRe = regexp.MustCompile(`(?i)\b\d{4}-\d{2}-\d{2}\b` +
+	`|\b\d{1,2}/\d{1,2}/\d{2,4}\b` +
+	`|\b(?:` + monthNameAlt + `)\.?\s+\d{1,2},?\s+\d{4}\b` +
+	`|\b\d{1,2}\s+(?:` + monthNameAlt + `)\.?\s+\d{4}\b`)
+
+// dateCheck is advisory check (e): the document names a calendar date
+// somewhere, so a reader can tell how current it is. Not company-specific,
+// so the pattern lives here rather than in genres.json. [design's
+// settled call, added for the 1.2.0 review checklist]
+func dateCheck(body string) Check {
+	if dateRe.MatchString(body) {
+		return Check{Name: "a date", Pass: true, Detail: []string{"a date is named"}, Advisory: true}
+	}
+	return Check{Name: "a date", Pass: false, Detail: []string{"no date found; add the date this version was written or last updated"}, Advisory: true}
+}
+
+// confidentialityMarkingCheck is advisory check (f): the document carries
+// one of this copy's own confidentiality markings somewhere in its text.
+// The marking strings themselves are company-specific wording
+// (set.ConfidentialityMarkings, read from genres.json), never hardcoded
+// here, so the public copy -- which ships no genres file -- never runs
+// this check at all (checkDocument returns before reaching it when
+// set.Genres is empty). A copy with none configured passes outright:
+// there's nothing to check for. [design's settled call, added for the
+// 1.2.0 review checklist]
+func confidentialityMarkingCheck(body string, set *genres.Set) Check {
+	if len(set.ConfidentialityMarkings) == 0 {
+		return Check{Name: "a confidentiality marking", Pass: true, Detail: []string{"no confidentiality marking is configured for this copy"}, Advisory: true}
+	}
+	for _, m := range set.ConfidentialityMarkings {
+		if m == "" {
+			continue
+		}
+		if markingMatcher(m).MatchString(body) {
+			return Check{Name: "a confidentiality marking", Pass: true, Detail: []string{fmt.Sprintf("%q is marked", m)}, Advisory: true}
+		}
+	}
+	return Check{Name: "a confidentiality marking", Pass: false,
+		Detail:   []string{"no confidentiality marking found; add one, such as " + strings.Join(set.ConfidentialityMarkings, " or ")},
+		Advisory: true}
+}
+
+// markingMatcher is wordMatcher for a multi-word marking, except any run
+// of whitespace inside term matches any run of whitespace in the
+// document -- a line wrap, a non-breaking space, or more than one space
+// -- not only the single literal space term itself is written with
+// (review finding).
+func markingMatcher(term string) *regexp.Regexp {
+	fields := strings.Fields(term)
+	for i, f := range fields {
+		fields[i] = regexp.QuoteMeta(f)
+	}
+	return regexp.MustCompile(`(?i)\b` + strings.Join(fields, `\s+`) + `\b`)
 }

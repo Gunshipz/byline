@@ -16,6 +16,12 @@ import (
 // SkillID is the embedded skill's directory name under skills/.
 const SkillID = "byline"
 
+// StaleServer is the sentence, without its ending, that tells the person a
+// running check tool is older than the one now installed, and how to swap
+// it. The send gate's deny and byline_status's update_notice both use it.
+const StaleServer = "Byline was updated while this app was open, so its check tool is still the old version; " +
+	"reconnect Byline (in Claude Code, type /mcp, pick Byline, choose Reconnect) or restart the app"
+
 var versionRe = regexp.MustCompile(`^\d+(\.\d+)*$`)
 
 // Version returns the version declared in our own embedded skill.json, or

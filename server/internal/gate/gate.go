@@ -360,6 +360,7 @@ func preTool(raw []byte) *hookOutput {
 	if !ok {
 		return decide("", "deny", "malformed", malformedDenyReason)
 	}
+	normalizeToolName(p)
 	if bashCheck != nil && str(field(p, "tool_name", "toolName")) == "Bash" {
 		return bashCheck(p)
 	}
@@ -389,7 +390,7 @@ func checkTool(p map[string]any, extraOnly bool) *hookOutput {
 		}
 	}
 	if isSend {
-		return sendChecks(canonical, input, s)
+		return sendChecks(canonical, input, s, sessionSlug(str(field(p, "session_id", "sessionId"))))
 	}
 	return nil
 }
@@ -420,6 +421,63 @@ func preToolExtra(raw []byte) *hookOutput {
 	if !ok {
 		return nil
 	}
+	normalizeToolName(p)
 	recordDocumentCheckAttempt(p)
+	recordCheckSession(p)
 	return checkTool(p, true)
+}
+
+// normalizeToolName rewrites another host's spelling of a tool name in p to the
+// one the checks match on: its shell tool becomes "Bash", an MCP tool's
+// agent-spec form "@server/tool" becomes "mcp__server__tool", and another host's
+// own runtime form "mcp_server_tool" becomes the same thing (see
+// normalizeKiroMCPName). A name already in Claude Code's "mcp__" form, or
+// Claude Code's own names generally, pass through unchanged.
+func normalizeToolName(p map[string]any) {
+	for _, k := range []string{"tool_name", "toolName"} {
+		name, ok := p[k].(string)
+		if !ok {
+			continue
+		}
+		switch {
+		case name == "shell" || name == "execute_bash" || name == "executeBash":
+			p[k] = "Bash"
+		case strings.HasPrefix(name, "@") && strings.Contains(name, "/"):
+			i := strings.Index(name, "/")
+			p[k] = "mcp__" + name[1:i] + "__" + name[i+1:]
+		case strings.HasPrefix(name, "mcp_") && !strings.HasPrefix(name, "mcp__"):
+			p[k] = normalizeKiroMCPName(name)
+		}
+	}
+}
+
+// normalizeKiroMCPName rewrites another host's runtime "mcp_<server>_<tool>" to
+// "mcp__<server>__<tool>". That host turns the hyphens in a server name into
+// underscores (captured live: server "no-op-mcp", tool "email_send" arrives
+// as "mcp_no_op_mcp_email_send"), so the boundary can't be read off the
+// name: a configured send tool whose other-host spelling equals name wins
+// (gateSettings's own list), hyphens read as underscores on both sides.
+// shortcut: with no configured match, it splits at the first underscore,
+// so an unconfigured tool whose server name has an underscore or hyphen
+// can mis-split; add it to send_tools, or split some other way, if that
+// ever matters for a real tool.
+func normalizeKiroMCPName(name string) string {
+	for _, t := range gateSettings().SendTools {
+		if kiroSpelling(t) == kiroSpelling(name) {
+			return t
+		}
+	}
+	rest := strings.TrimPrefix(name, "mcp_")
+	i := strings.Index(rest, "_")
+	if i < 0 {
+		return name
+	}
+	return "mcp__" + rest[:i] + "__" + rest[i+1:]
+}
+
+// kiroSpelling is name with each hyphen an underscore and "__" collapsed to
+// "_", so "mcp__no-op-mcp__email_send" and another host's "mcp_no_op_mcp_email_send"
+// compare equal.
+func kiroSpelling(name string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(name, "-", "_"), "__", "_")
 }

@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -195,6 +196,113 @@ func CutClosingSignature(s string) int {
 	return -1
 }
 
+// SignatureShaped reports whether lines are a sign-off block: 5 or fewer
+// non-blank lines of 12 words or fewer each, 30 words in all, so new
+// content can't go out unchecked behind a line that starts with the
+// person's name.
+func SignatureShaped(lines []string) bool {
+	n, total := 0, 0
+	for _, l := range lines {
+		f := len(strings.Fields(l))
+		if f == 0 {
+			continue
+		}
+		n++
+		total += f
+		if n > 5 || f > 12 || total > 30 {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	blankLineRe = regexp.MustCompile(`\n[ \t]*\n`)
+	// signOffTrailerRe is a line that can follow a sign-off without being body
+	// text: a P.S., quoted text, a forwarded header, or a notice.
+	signOffTrailerRe = regexp.MustCompile(`(?i)^(?:>|p\.?s\.?(?:\s|:|$)|on .{1,160} wrote:$|(?:from|sent|to|cc|subject):|-{2,}\s*(?:original message|forwarded)|sent from\b|this (?:e-?mail|message)\b)`)
+	// proseLineRe is a heading or a line that ends like a sentence, which a
+	// signature line (a name, a title, a phone) does not.
+	proseLineRe = regexp.MustCompile(`^#|[.!?:]$`)
+)
+
+// ClosingBlock reports whether tail, the text from a signature cue to the
+// end of the draft, is a sign-off and so not body text. It is one of:
+//   - a closing line ("Cheers,", "Thanks!", or "Cheers, Morgan" on one line)
+//     followed by the sign-off itself and then nothing, a P.S., quoted text
+//     or a notice. The sign-off itself starts with one of the person's saved
+//     lines (the name) and is either all saved lines, however long, or a
+//     short block of lines that do not read as sentences. Body text after
+//     the closing line means it is not a sign-off;
+//   - lines that are all the person's own saved signature lines, with blank
+//     lines between, however long;
+//   - one short paragraph (see SignatureShaped).
+//
+// A byline under a title, or a sentence that opens with the writer's name,
+// is none of these as long as body text follows it. For a document (a
+// byline, not a sign-off; sample emails, quotes and lists can follow any
+// line) only the second kind counts: an ending of saved lines, or nothing.
+// shortcut: a closing line not in closingLines, or a name-line sign-off with a
+// blank line inside it, is read only if its lines are saved.
+func ClosingBlock(tail string, sigLines []string, document bool) bool {
+	tail = strings.TrimSpace(tail)
+	lines := strings.Split(tail, "\n")
+	for i, l := range lines {
+		lines[i] = strings.Join(strings.Fields(l), " ")
+	}
+	isSaved := func(l string) bool {
+		return slices.ContainsFunc(sigLines, func(s string) bool { return strings.Join(strings.Fields(s), " ") == l })
+	}
+	saved := true
+	for _, l := range lines {
+		if l != "" && !isSaved(l) {
+			saved = false
+			break
+		}
+	}
+	if saved || document {
+		return saved
+	}
+	if i := strings.IndexAny(lines[0], ",!"); i >= 0 && closingLines[lines[0][:i+1]] {
+		head := lines[1:]
+		if rest := strings.TrimSpace(lines[0][i+1:]); rest != "" && !isSaved(lines[0]) {
+			head = append([]string{rest}, head...)
+		}
+		for k, l := range head {
+			if signOffTrailerRe.MatchString(l) {
+				head = head[:k]
+				break
+			}
+		}
+		var body []string
+		for _, l := range head {
+			if l != "" {
+				body = append(body, l)
+			}
+		}
+		if len(body) == 0 {
+			return true
+		}
+		named := slices.ContainsFunc(sigLines, func(s string) bool {
+			s = strings.Join(strings.Fields(s), " ")
+			return s != "" && strings.HasPrefix(body[0], s)
+		})
+		allSaved := true
+		for _, l := range body {
+			if !isSaved(l) {
+				allSaved = false
+				if proseLineRe.MatchString(l) {
+					named = false
+				}
+			}
+		}
+		if named && (allSaved || SignatureShaped(body)) {
+			return true
+		}
+	}
+	return !blankLineRe.MatchString(tail) && SignatureShaped(lines)
+}
+
 // stopWords mirrors draftcheck.mjs's STOP set verbatim. Moved here (round
 // 4 change 2) so factlint can share it with draftcheck.
 var stopWords = map[string]bool{}
@@ -283,4 +391,66 @@ func SplitSentences(s string) []Piece {
 	}
 	pieces = append(pieces, Piece{s[pieceStart:n], pieceStart})
 	return pieces
+}
+
+// negationWords are the words ReceiptWords keeps although they are stop
+// words or too short for ContentWords: dropping one lets a reversed
+// sentence ("will not renew") match its opposite ("will renew").
+var negationWords = map[string]bool{"not": true, "no": true, "never": true, "none": true, "without": true, "nor": true, "cannot": true}
+
+// ReceiptWords is the word list a send receipt is matched on. It is
+// ContentWords plus every negation word and every token that holds a
+// digit, whatever its length, so "12", "14" and "Q3" count and a checked
+// "not" cannot be dropped or added by the sent copy. It is separate from
+// ContentWords on purpose: factlint depends on ContentWords as it is.
+func ReceiptWords(s string) []string {
+	// Mail and Slack clients type a curly apostrophe, so "won’t" must
+	// read as the contracted negation "won't".
+	s = apostropheReplacer.Replace(s)
+	ws := words(s)
+	out := make([]string, 0, len(ws))
+	seen := map[string]int{}
+	for _, w := range ws {
+		switch {
+		case IsCriticalReceiptWord(w):
+			// The nth use of the same negation or number is "w#n", so the
+			// counts of them have to match too: a second "not" added to a
+			// sentence that had one is a new word.
+			seen[w]++
+			if seen[w] > 1 {
+				w = w + "#" + strconv.Itoa(seen[w])
+			}
+			out = append(out, w)
+		case !stopWords[w] && len(w) > 2:
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// IsCriticalReceiptWord reports whether w, a ReceiptWords entry, changes
+// what a sentence claims when it differs: a negation or a number. A send
+// must match the receipt on these exactly, in both directions.
+func IsCriticalReceiptWord(w string) bool {
+	if i := strings.IndexByte(w, '#'); i > 0 {
+		w = w[:i]
+	}
+	return negationWords[w] || IsContractedNegation(w) || hasDigit(w)
+}
+
+// IsContractedNegation reports whether w is a negated contraction such as
+// "don't", "isn't" or "won't".
+var apostropheReplacer = strings.NewReplacer("\u2019", "'", "\u2018", "'", "&rsquo;", "'", "&#39;", "'", "&#x27;", "'")
+
+func IsContractedNegation(w string) bool {
+	return strings.HasSuffix(w, "n't")
+}
+
+func hasDigit(w string) bool {
+	for _, r := range w {
+		if r >= '0' && r <= '9' {
+			return true
+		}
+	}
+	return false
 }

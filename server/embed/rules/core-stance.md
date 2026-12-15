@@ -41,3 +41,18 @@ A proposed tool, automation or process comes with the problem and who raised it 
 Use the word the reader or the business uses for a thing, not the word the tracking tool uses.
 - BAD: "Three cards slipped."
 - GOOD: "Three projects slipped."
+
+## CS9. A report the compared systems' owners will read
+When the owners of a compared system will read the report, give the numbers and credit what their system contributes. Name the winner directly, and leave out verdict words such as "worst" and attributions such as "as the team has pointed out".
+- BAD: "System A alone is the worst of the three."
+- GOOD: "System B answered 81% of the questions and System A 64%. System A's contract fields supply the dates both setups use."
+
+## CS10. Pronouns in short copy need an antecedent in the same box
+In a label, a diagram box or a button, a pronoun attaches to the nearest noun. Name the actor instead of leaving "it" or "its" to guess.
+- BAD: "Name the trip and answer its questions."
+- GOOD: "Name the trip and answer the assistant's questions."
+
+## CS11. Re-read a saved draft before replacing it
+Before replacing or deleting a draft saved in Outlook, Slack or a document, read its current text and compare it with the last version you wrote. If the writer edited it, carry those edits into the new version or ask first.
+- BAD: Deleting the saved draft and creating a new one from your own copy, which drops the writer's edits.
+- GOOD: Reading the saved draft first, then writing the new version on top of the writer's edits.

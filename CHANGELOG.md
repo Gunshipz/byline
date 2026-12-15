@@ -2,6 +2,19 @@
 
 What changed in each version of Byline, in plain English.
 
+## 1.4.1 (15 Dec 2026)
+
+- A changed number or a dropped "not" stops a send. The send check compares every number and negation in the text going out with the text that passed the checks; an added greeting or signature still passes. Checks are tied to the conversation that ran them.
+- A stopped send says why: when Claude Code is still running an older copy of Byline's helper after an update, or when the check ran outside this conversation, the message says so and what to do. `byline_status` warns about an older running helper too, and no longer hangs when it can't tell.
+- 16 new general rules (W23 to W38), including pseudo-clefts ("What we need is..."), lead-in lines ending in a colon, semicolon punchlines, stock openers and vocabulary, validation openers, promises of the writer's time, coined labels used before they're defined, urgency with no date, and American spelling as the default. Code blocks are skipped.
+- `/byline:byline fix` rewrites someone else's draft and lists what it kept and what it dropped.
+- A team can keep its own rules file between the general rules and each person's own (`team_rules_path`, or the `BYLINE_TEAM_RULES` environment variable).
+- Setup asks before it stops flagging a general phrase your messages use, and now does so after one use. A writer who spells British in two or more messages has the American-spelling rule switched off and gets a spelling line in the brief. Setup also counts colons and brackets in your messages; when there are none, the brief says to leave them out of a reply.
+- Messages under about 50 words skip the separate plan step.
+- A reply that lacks a figure says so inside the sentence that needs it, with who the sources say supplies it. When your messages never use a list, a reply's asks stay in prose. A sentence over 45 words in a reply or message gets advice, never a failed check.
+- The fact and phrase checks read a reply up to your real sign-off, not the first line that starts with your name, and a label spelled the other way from its source (colour, color) isn't flagged.
+- `byline-mcp inventory [--json]` lists every copy of Byline Claude Code has installed and whether your voice files exist. It changes nothing and shows no file contents.
+
 ## 1.1.0 (1 Dec 2026)
 
 - Byline writes a short plan first and checks it before drafting, then drafts into a file and runs one combined check (phrases, facts and structure) on it. The voice check runs only when you ask.

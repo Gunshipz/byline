@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"byline/internal/paths"
+	"byline/internal/state"
 )
 
 func TestSettingsTools_ReadAndSave(t *testing.T) {
@@ -17,7 +18,7 @@ func TestSettingsTools_ReadAndSave(t *testing.T) {
 		t.Fatal(saved)
 	}
 	_, isErr, text := callTool(t, s, "byline_settings_save", map[string]any{})
-	if !isErr || text != "byline_settings_save needs at least one of: send_tools, exempt_channels, extra_draft_phrases." {
+	if !isErr || text != "byline_settings_save needs at least one of: send_tools, exempt_channels, extra_draft_phrases, review_documents, team_rules_path." {
 		t.Fatalf("%q", text)
 	}
 	_, isErr, text = callTool(t, s, "byline_settings_save", map[string]any{"send_tools": []any{requiredSendTool}})
@@ -73,7 +74,30 @@ func TestSettingsTools_NoTelemetry(t *testing.T) {
 	if !isErr {
 		t.Fatal("byline_settings_save still accepts telemetry, want it refused as an unknown argument")
 	}
-	if want := `byline_settings_save does not take "telemetry". It takes: send_tools, exempt_channels, extra_draft_phrases.`; text != want {
+	if want := `byline_settings_save does not take "telemetry". It takes: send_tools, exempt_channels, extra_draft_phrases, review_documents, team_rules_path.`; text != want {
 		t.Fatalf("got %q, want %q", text, want)
+	}
+}
+
+func TestSettingsSave_ReviewDocumentsAndTeamRules(t *testing.T) {
+	setupHome(t)
+	s := NewServer()
+	_, isErr, text := callTool(t, s, "byline_settings_save", map[string]any{"review_documents": "yes"})
+	if !isErr {
+		t.Fatalf("a non-boolean review_documents must be refused, got %q", text)
+	}
+	out, isErr, text := callTool(t, s, "byline_settings_save", map[string]any{"review_documents": true, "team_rules_path": "team-rules.json"})
+	if isErr {
+		t.Fatal(text)
+	}
+	got, _ := state.LoadSettings()
+	if !got.ReviewDocuments || got.TeamRulesPath != "team-rules.json" {
+		t.Fatalf("%+v %v", got, out)
+	}
+	// An unrelated save keeps both.
+	callTool(t, s, "byline_settings_save", map[string]any{"exempt_channels": []any{"CTESTCHANNL"}})
+	got, _ = state.LoadSettings()
+	if !got.ReviewDocuments || got.TeamRulesPath != "team-rules.json" {
+		t.Fatalf("lost on unrelated save: %+v", got)
 	}
 }

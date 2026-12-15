@@ -165,10 +165,35 @@ func TestCoreRules_VoiceTargetKeys(t *testing.T) {
 	keysEqual(t, "voice_target.punctuation", p, strings.Fields("em_dash hyphen_as_connector exclamation ellipsis semicolon parentheses colon oxford_comma")...)
 }
 
+// TestCoreRules_PortedAfterAdoption pins the rules added after the first 22
+// adopted ones (BW23 onward): each keeps its id, a family from 1 to 6, and
+// either strings, a structural check or a judgment test, so none ships empty.
+func TestCoreRules_PortedAfterAdoption(t *testing.T) {
+	rs := coreRules(t).Rules
+	ported := rs[71:]
+	if len(ported) != 16 {
+		t.Fatalf("%d rules after the adopted 22, want 16", len(ported))
+	}
+	for i, r := range ported {
+		id := fmt.Sprintf("%s%d", ownRulePrefix, 23+i)
+		if got := str(r, "id"); got != id {
+			t.Errorf("rule %d after the adopted 22 is %q, want %q", i+1, got, id)
+			continue
+		}
+		if fam, _ := r["family"].(float64); fam < 1 || fam > 6 {
+			t.Errorf("%s: family %v, want 1 to 6", id, r["family"])
+		}
+		list, _ := r["strings"].([]any)
+		if len(list) == 0 && str(r, "structural") == "" && str(r, "test") == "" {
+			t.Errorf("%s: no strings, structural check or test", id)
+		}
+	}
+}
+
 func TestCoreRules_Adopted(t *testing.T) {
 	rs := coreRules(t).Rules
-	if len(rs) != 71 {
-		t.Fatalf("%d rules, want 71", len(rs))
+	if len(rs) != 87 {
+		t.Fatalf("%d rules, want 87", len(rs))
 	}
 	families := []int{3, 6, 4, 3, 3, 4, 1, 1, 2, 4, 3, 3, 3, 1, 5, 2, 1, 2, 4, 3, 4, 2}
 	// M5 (2026-11-10): this copy's own rule 13 moved from a string match on
@@ -176,7 +201,7 @@ func TestCoreRules_Adopted(t *testing.T) {
 	// path.
 	judgment := ownRuleJudgmentOnly
 	want := ownRuleBannedPhrases
-	for i, r := range rs[len(rs)-22:] {
+	for i, r := range rs[49:71] {
 		id := fmt.Sprintf("%s%d", ownRulePrefix, i+1)
 		if got := str(r, "id"); got != id {
 			t.Errorf("rule %d from the end is %q, want %q", 22-i, got, id)
@@ -346,7 +371,9 @@ func TestCoreRules_AsksLeadsAndNumbersMultiple(t *testing.T) {
 	asks := str(coreRules(t).VoiceTarget, "asks")
 	for _, want := range []string{
 		"The first sentence answers what the reader needs first, on its own",
-		"Two or more asks also go in a numbered list",
+		"two or more asks also go in a numbered list",
+		"one per line with who and by when, where the request or a source gives a date, placed where",
+		"if the person's samples never use a list, the asks stay in prose, each still naming who and by when, where the request or a source gives a date",
 	} {
 		if !strings.Contains(asks, want) {
 			t.Errorf("voice_target.asks %q doesn't contain %q", asks, want)
@@ -356,8 +383,8 @@ func TestCoreRules_AsksLeadsAndNumbersMultiple(t *testing.T) {
 
 func TestCoreStance_Shape(t *testing.T) {
 	text := readFile(t, "rules/core-stance.md")
-	if n := len(strings.Fields(text)); n > 600 {
-		t.Errorf("%d words, want 600 or fewer", n)
+	if n := len(strings.Fields(text)); n > 850 {
+		t.Errorf("%d words, want 850 or fewer", n)
 	}
 	if m := regexp.MustCompile(`\bS(10|[1-9])\b`).FindString(text); m != "" {
 		t.Errorf("has the personal stance id %q", m)
@@ -379,8 +406,8 @@ func TestCoreStance_Shape(t *testing.T) {
 			good[len(heads)-1]++
 		}
 	}
-	if len(heads) != 8 {
-		t.Fatalf("%d sections, want CS1 to CS8: %q", len(heads), heads)
+	if len(heads) != 11 {
+		t.Fatalf("%d sections, want CS1 to CS11: %q", len(heads), heads)
 	}
 	for i, h := range heads {
 		if want := fmt.Sprintf("## CS%d. ", i+1); !strings.HasPrefix(h, want) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"byline/internal/paths"
+	"byline/internal/version"
 )
 
 const (
@@ -77,10 +78,21 @@ func bodyFileAskReason(path string) string {
 // rounded down) and that receipt's count of the message's words it never
 // saw, out of wordCount total (I1: content added after the check,
 // including a cut kill-list item, must not go out unchecked).
-func structureDenyReason(coverage float64, unmatched, wordCount int) string {
+func structureDenyReason(m receiptMatch, wordCount int) string {
+	// A fresh check covers this copy but can't count: say why and what to do,
+	// instead of saying no check has passed.
+	switch m.cause {
+	case causeOlderFormat:
+		return "Byline stopped this send: a structure check passed on this copy, but an old version of Byline's check tool ran it, so it doesn't count.\n\n" +
+			version.StaleServer + ", then run the check again.\n\nTry the send again once the check passes."
+	case causeOutsideApp:
+		return "Byline stopped this send: a structure check passed on this copy, but it ran outside this app (for example from the command line), so it doesn't count here.\n\n" +
+			"Run Byline's structure check here, in this conversation, then try the send again."
+	}
+	coverage, unmatched := m.coverage, m.unmatched
 	mins := int(receiptLifetime.Minutes())
 	detail := fmt.Sprintf("No structure check has passed in the last %d minutes.", mins)
-	if !(coverage == 0 && unmatched == wordCount) {
+	if !(coverage == 0 && unmatched == wordCount && len(m.critical) == 0) {
 		var parts []string
 		if coverage < coverageNeeded {
 			// M4: the phrase was backwards (this is the share of the
@@ -88,6 +100,9 @@ func structureDenyReason(coverage float64, unmatched, wordCount int) string {
 			// %.0f rounds to the nearest percent instead of down.
 			parts = append(parts, fmt.Sprintf("only %.0f%% of the checked draft is in this copy, and it needs %.0f%%",
 				math.Floor(coverage*100), coverageNeeded*100))
+		}
+		if len(m.critical) > 0 {
+			parts = append(parts, fmt.Sprintf("this copy and the checked draft differ on %s, and a change to a negation or a number needs a new check", strings.Join(quoteAll(m.critical), ", ")))
 		}
 		if budget := extraWordBudget(wordCount); unmatched > budget {
 			parts = append(parts, fmt.Sprintf("this copy has %d words the check never saw, and it allows at most %d new ones", unmatched, budget))
@@ -123,4 +138,13 @@ func writingDenyReason(missing []string) string {
 	b.WriteString("\nRead each one with the Read tool (reading it another way doesn't count), write the draft with them loaded, then try again. " +
 		"Writing first and polishing afterwards is the exact failure this check stops, so trying again without reading them will be stopped again.")
 	return b.String()
+}
+
+// quoteAll wraps each word in double quotes.
+func quoteAll(ws []string) []string {
+	out := make([]string, len(ws))
+	for i, w := range ws {
+		out[i] = `"` + w + `"`
+	}
+	return out
 }

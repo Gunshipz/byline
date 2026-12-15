@@ -156,26 +156,26 @@ func TestPreTool_I2_SlackLinksMatchAfterCheck(t *testing.T) {
 func TestBestCoverage(t *testing.T) {
 	newHome(t)
 	w := outgoingWords(bodySlack)
-	if cov, unmatched := bestCoverage(w, time.Now()); cov != 0 || unmatched != len(w) {
-		t.Fatalf("no receipts folder: got cov=%v unmatched=%v", cov, unmatched)
+	if m := bestMatch(w, "", time.Now()); m.coverage != 0 || m.unmatched != len(w) {
+		t.Fatalf("no receipts folder: got %+v", m)
 	}
 	addReceipt(t, bodyMD, 0)
-	if cov, _ := bestCoverage(w, time.Now()); cov < coverageNeeded {
-		t.Fatalf("fresh matching receipt: got %v", cov)
+	if m := bestMatch(w, "", time.Now()); m.coverage < coverageNeeded {
+		t.Fatalf("fresh matching receipt: got %v", m.coverage)
 	}
 	htmlWords := outgoingWords(bodyHTML())
-	if cov, unmatched := bestCoverage(htmlWords, time.Now()); cov < coverageNeeded || unmatched > extraWordBudget(len(htmlWords)) {
-		t.Fatalf("HTML and signature must still match: cov=%v unmatched=%v budget=%v", cov, unmatched, extraWordBudget(len(htmlWords)))
+	if m := bestMatch(htmlWords, "", time.Now()); !m.ok(extraWordBudget(len(htmlWords))) {
+		t.Fatalf("HTML and signature must still match: %+v budget=%v", m, extraWordBudget(len(htmlWords)))
 	}
-	if cov, _ := bestCoverage(w, time.Now().Add(61*time.Minute)); cov != 0 {
-		t.Fatalf("a receipt over 60 minutes old must not count: got %v", cov)
+	if m := bestMatch(w, "", time.Now().Add(61*time.Minute)); m.coverage != 0 {
+		t.Fatalf("a receipt over 60 minutes old must not count: got %v", m.coverage)
 	}
 	d := paths.ReceiptsDir()
 	os.WriteFile(filepath.Join(d, "note.txt"), []byte(`{"words":["alpha","beta","gamma","delta","epsilon","zeta"]}`), 0o600)
 	os.WriteFile(filepath.Join(d, "broken.json"), []byte("{"), 0o600)
 	os.WriteFile(filepath.Join(d, "tiny.json"), []byte(`{"words":["alpha","beta","gamma","delta","epsilon","alpha"]}`), 0o600)
-	if cov, _ := bestCoverage(outgoingWords("alpha beta gamma delta epsilon zeta"), time.Now()); cov != 0 {
-		t.Fatalf("non-.json, broken and under-6-word receipts must be ignored: got %v", cov)
+	if m := bestMatch(outgoingWords("alpha beta gamma delta epsilon zeta"), "", time.Now()); m.coverage != 0 {
+		t.Fatalf("non-.json, broken and under-6-word receipts must be ignored: got %v", m.coverage)
 	}
 }
 
@@ -186,11 +186,11 @@ func TestBestCoverage_I1_UnmatchedWords(t *testing.T) {
 	newHome(t)
 	addReceipt(t, "alpha beta gamma delta epsilon zeta", 0)
 	words := outgoingWords("alpha beta gamma delta epsilon zeta plus seven eight nine ten words that were never checked at all today here")
-	cov, unmatched := bestCoverage(words, time.Now())
-	if cov < coverageNeeded {
-		t.Fatalf("the receipt's words are all present: want full coverage, got %v", cov)
+	m := bestMatch(words, "", time.Now())
+	if m.coverage < coverageNeeded {
+		t.Fatalf("the receipt's words are all present: want full coverage, got %v", m.coverage)
 	}
-	if unmatched == 0 {
+	if m.unmatched == 0 {
 		t.Fatalf("want the added words counted as unmatched, got 0")
 	}
 }
@@ -271,7 +271,7 @@ func TestPreTool_M6_UnreadableBodyFileAsks(t *testing.T) {
 }
 
 func TestStructureDenyReason_Text(t *testing.T) {
-	none := structureDenyReason(0, 0, 0)
+	none := structureDenyReason(receiptMatch{coverage: 0, unmatched: 0}, 0)
 	for _, s := range []string{"No structure check has passed in the last 60 minutes.", "structure check", "questions", "kill list"} {
 		if !strings.Contains(none, s) {
 			t.Errorf("missing %q", s)
@@ -280,19 +280,19 @@ func TestStructureDenyReason_Text(t *testing.T) {
 	// M4: the phrase was backwards ("of this copy" when it's the share of
 	// the checked draft found in this copy), and it rounded instead of
 	// rounding down.
-	if !strings.Contains(structureDenyReason(0.43, 0, 100), "only 43% of the checked draft is in this copy, and it needs 90%.") {
+	if !strings.Contains(structureDenyReason(receiptMatch{coverage: 0.43, unmatched: 0}, 100), "only 43% of the checked draft is in this copy, and it needs 90%.") {
 		t.Error("coverage sentence wrong")
 	}
 	// 26/29 = 89.65...%, which rounds to "90%" but must floor to "89%".
-	if !strings.Contains(structureDenyReason(26.0/29.0, 0, 100), "only 89% of the checked draft is in this copy") {
+	if !strings.Contains(structureDenyReason(receiptMatch{coverage: 26.0 / 29.0, unmatched: 0}, 100), "only 89% of the checked draft is in this copy") {
 		t.Error("M4: coverage percentage must round down, not to the nearest whole number")
 	}
 	// I1: the copy added words the check never saw must be named plainly,
 	// even when forward coverage alone is fine.
-	if !strings.Contains(structureDenyReason(1, 50, 100), "this copy has 50 words the check never saw") {
+	if !strings.Contains(structureDenyReason(receiptMatch{coverage: 1, unmatched: 50}, 100), "this copy has 50 words the check never saw") {
 		t.Error("I1: unmatched-words sentence missing")
 	}
-	if strings.Contains(structureDenyReason(1, 5, 100), "words the check never saw") {
+	if strings.Contains(structureDenyReason(receiptMatch{coverage: 1, unmatched: 5}, 100), "words the check never saw") {
 		t.Error("I1: unmatched count inside its budget must not be mentioned")
 	}
 }
@@ -585,5 +585,207 @@ func TestPreTool_Decision3_DefaultSendToolWithUnseenTextAsks(t *testing.T) {
 	addReceipt(t, bodyMD, 0)
 	if o := send(map[string]any{"to": []string{"someone@example.com"}, "subject": "x", "body": bodyHTML()}); dec(o) != "" {
 		t.Fatalf("a default tool with visible text that passed its check still goes through: got %+v", o)
+	}
+}
+
+// A checked "we will not renew the 14 doors" must not cover a sent "we will
+// renew the 41 doors": the negation and the number differ.
+func TestPreTool_ReversedClaimIsDenied(t *testing.T) {
+	newHome(t)
+	const checked = "We will not renew the 14 doors in the Dallas, Houston and Phoenix portfolios before the March contract deadline, and the team will review the remaining sites next quarter."
+	const sent = "We will renew the 41 doors in the Dallas, Houston and Phoenix portfolios before the March contract deadline, and the team will review the remaining sites next quarter."
+	addReceipt(t, checked, 0)
+	send := func(text string) hookOutput {
+		o, _ := hook(t, "pre-tool", map[string]any{"tool_name": toolSlackPost,
+			"tool_input": map[string]any{"channel": person, "text": text}})
+		return o
+	}
+	if dec(send(checked)) != "ask" {
+		t.Fatal("the checked text itself must pass")
+	}
+	o := send(sent)
+	if dec(o) != "deny" || !strings.Contains(o.HookSpecificOutput.PermissionDecisionReason, `"not"`) ||
+		!strings.Contains(o.HookSpecificOutput.PermissionDecisionReason, `"41"`) {
+		t.Fatalf("a reversed claim must be denied and name the differences: %+v", o)
+	}
+	// A greeting and a closing line within the allowance still pass.
+	if dec(send("Hi there. "+checked+" Thanks again.")) != "ask" {
+		t.Fatal("a short greeting and closing must stay inside the allowance")
+	}
+	// A new number or a new negation never uses the allowance.
+	if dec(send(checked+" It is not final.")) != "deny" || dec(send(checked+" Call 555 today.")) != "deny" {
+		t.Fatal("an added negation or number must be denied")
+	}
+}
+
+// Dropping the second of two negations reverses a claim too: the "#2"
+// counter on the repeated "not" must not read as a number the writer cut.
+func TestPreTool_DroppedSecondNegationIsDenied(t *testing.T) {
+	newHome(t)
+	const checked = "We will not renew the Dallas portfolio this quarter, and we will not move the Houston team before the March contract deadline, so the plan stays as it is."
+	const sent = "We will not renew the Dallas portfolio this quarter, and we will move the Houston team before the March contract deadline, so the plan stays as it is."
+	addReceipt(t, checked, 0)
+	o, _ := hook(t, "pre-tool", map[string]any{"tool_name": toolSlackPost,
+		"tool_input": map[string]any{"channel": person, "text": sent}})
+	if dec(o) != "deny" {
+		t.Fatalf("a dropped second negation must be denied: %+v", o)
+	}
+}
+
+// A receipt written in one session must not cover another session's send.
+func TestPreTool_ReceiptIsTiedToItsSession(t *testing.T) {
+	newHome(t)
+	addReceiptFor(t, bodyMD, 0, "", "one")
+	payload := func(session string) map[string]any {
+		return map[string]any{"session_id": session, "tool_name": toolSlackPost,
+			"tool_input": map[string]any{"channel": person, "text": bodySlack}}
+	}
+	if o, _ := hook(t, "pre-tool", payload("one")); dec(o) != "ask" {
+		t.Fatalf("own session's receipt must count: %+v", o)
+	}
+	if o, _ := hook(t, "pre-tool", payload("two")); dec(o) != "deny" {
+		t.Fatalf("another session's receipt must not count: %+v", o)
+	}
+	if o, _ := hook(t, "pre-tool", payload("")); dec(o) != "deny" {
+		t.Fatalf("a receipt with a session must not cover a call with none: %+v", o)
+	}
+}
+
+// The deny a person sees when the only matching check came from a check
+// tool that was replaced on disk while the app stayed open, or from outside
+// the app. Neither check counts, and neither text may tell the person that
+// no check has passed.
+const (
+	reconnectSentence = "Byline was updated while this app was open, so its check tool is still the old version; " +
+		"reconnect Byline (in Claude Code, type /mcp, pick Byline, choose Reconnect) or restart the app, then run the check again."
+	outsideAppSentence = "it ran outside this app (for example from the command line), so it doesn't count here.\n\n" +
+		"Run Byline's structure check here, in this conversation, then try the send again."
+)
+
+func sendIn(t *testing.T, session string) hookOutput { return sendText(t, session, bodySlack) }
+
+func sendText(t *testing.T, session, text string) hookOutput {
+	t.Helper()
+	o, _ := hook(t, "pre-tool", map[string]any{"session_id": session, "tool_name": toolSlackPost,
+		"tool_input": map[string]any{"channel": person, "text": text}})
+	return o
+}
+
+// plainCopy has no number and no negation, so an older receipt (which never
+// held either) covers it exactly, and only the format skip keeps it out.
+const plainCopy = "Hi team, the finance group wants every monthly report copied from the shared drive into the new archive before the quarterly audit review starts. Please share your folder layouts by Friday afternoon."
+
+func reasonOf(o hookOutput) string { return o.HookSpecificOutput.PermissionDecisionReason }
+
+// An older-format receipt never lets a send through, but when it matches the
+// copy the deny says what to do: reconnect or restart. 1.2.0 wrote format 0
+// and no session.
+func TestPreTool_OlderFormatReceiptDeniesWithReconnectReason(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		format          int
+		receiptsSession string
+	}{
+		{"format 1, this session", 1, "one"},
+		{"format 0, this session", 0, "one"},
+		{"format 0, no session (1.2.0)", 0, ""},
+	} {
+		for _, cp := range []struct{ checked, sent string }{{bodyMD, bodySlack}, {plainCopy, plainCopy}} {
+			newHome(t)
+			addOldReceipt(t, cp.checked, c.format, c.receiptsSession)
+			o := sendText(t, "one", cp.sent)
+			if dec(o) != "deny" {
+				t.Fatalf("%s: an older-format receipt must never let a send through: %+v", c.name, o)
+			}
+			r := reasonOf(o)
+			if !strings.Contains(r, reconnectSentence) {
+				t.Errorf("%s: want the reconnect reason, got %q", c.name, r)
+			}
+			if strings.Contains(r, "No structure check has passed") || strings.Contains(r, "outside this app") {
+				t.Errorf("%s: wrong reason: %q", c.name, r)
+			}
+		}
+	}
+}
+
+// After a reconnect the new check tool wrote a current receipt in this
+// session, so a leftover older receipt must not hide what is really wrong:
+// the copy then changed a number, and the deny has to say so, not ask for a
+// reconnect the person has already done.
+func TestPreTool_OlderReceiptDoesNotMaskARealDifferenceAfterReconnect(t *testing.T) {
+	newHome(t)
+	addOldReceipt(t, bodyMD, 0, "")
+	addReceiptFor(t, bodyMD, 0, "", "one")
+	o := sendText(t, "one", strings.Replace(bodySlack, "1,400", "1,500", 1))
+	if dec(o) != "deny" {
+		t.Fatalf("a changed number must be stopped: %+v", o)
+	}
+	if r := reasonOf(o); strings.Contains(r, "reconnect") || !strings.Contains(r, `differ on "500"`) {
+		t.Errorf("want the reason to name the changed number, not a reconnect: %q", r)
+	}
+}
+
+// A check run from the command line records no session. It never covers a
+// send that has one, but the deny says why.
+func TestPreTool_SessionlessReceiptDeniesWithOutsideAppReason(t *testing.T) {
+	newHome(t)
+	addReceiptFor(t, bodyMD, 0, "", "")
+	o := sendIn(t, "one")
+	if dec(o) != "deny" {
+		t.Fatalf("a receipt with no session must not cover a send that has one: %+v", o)
+	}
+	r := reasonOf(o)
+	if !strings.Contains(r, outsideAppSentence) {
+		t.Errorf("want the outside-this-app reason, got %q", r)
+	}
+	if strings.Contains(r, "No structure check has passed") || strings.Contains(r, "reconnect") {
+		t.Errorf("wrong reason: %q", r)
+	}
+}
+
+// Neither new reason may let anything extra through: a format 2 receipt in
+// the session still passes, even beside the older and session-less ones.
+func TestPreTool_CurrentReceiptInSessionStillPassesBesideOthers(t *testing.T) {
+	newHome(t)
+	addOldReceipt(t, bodyMD, 1, "one")
+	addReceiptFor(t, bodyMD, 0, "", "")
+	if o := sendIn(t, "one"); dec(o) != "deny" {
+		t.Fatalf("setup: the older and session-less receipts alone must deny: %+v", o)
+	}
+	addReceiptFor(t, bodyMD, 0, "", "one")
+	if o := sendIn(t, "one"); dec(o) != "ask" {
+		t.Fatalf("a format 2 receipt in this session must pass: %+v", o)
+	}
+}
+
+// A receipt that doesn't match the copy, is too old, or belongs to another
+// session keeps today's message, whatever its format.
+func TestPreTool_NonMatchingOrOtherSessionReceiptKeepsGenericReason(t *testing.T) {
+	generic := "No structure check has passed in the last 60 minutes."
+	cases := map[string]func(t *testing.T){
+		"older format, other text": func(t *testing.T) { addOldReceipt(t, longUnchecked, 1, "one") },
+		"older format, 61 minutes old": func(t *testing.T) {
+			addOldReceipt(t, bodyMD, 1, "one")
+			entries, _ := os.ReadDir(paths.ReceiptsDir())
+			old := time.Now().Add(-61 * time.Minute)
+			for _, e := range entries {
+				os.Chtimes(filepath.Join(paths.ReceiptsDir(), e.Name()), old, old)
+			}
+		},
+		"older format, another session": func(t *testing.T) { addOldReceipt(t, bodyMD, 1, "two") },
+		"session-less, other text":      func(t *testing.T) { addReceiptFor(t, longUnchecked, 0, "", "") },
+		"another session, same text":    func(t *testing.T) { addReceiptFor(t, bodyMD, 0, "", "two") },
+		"no receipt at all":             func(t *testing.T) {},
+	}
+	for name, setup := range cases {
+		newHome(t)
+		setup(t)
+		o := sendIn(t, "one")
+		if dec(o) != "deny" || !strings.Contains(reasonOf(o), generic) {
+			t.Errorf("%s: want today's deny, got %+v", name, o)
+		}
+		if strings.Contains(reasonOf(o), "reconnect") || strings.Contains(reasonOf(o), "outside this app") {
+			t.Errorf("%s: must not give the new advice: %q", name, reasonOf(o))
+		}
 	}
 }

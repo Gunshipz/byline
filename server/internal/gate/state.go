@@ -90,42 +90,106 @@ func RecordPrompt(slug, text string) {
 }
 
 // LatestPersonRequest returns the prompt-log transcript RecordPrompt has
-// built for whichever session most recently had a real turn, the
-// person's own words, never anything the model wrote. ok is false when no
-// session has one yet.
-//
-// shortcut: like latestReceiptTime (stop.go), this isn't tied to the
-// caller's own session, so a second session's turn can make this one's
-// request disappear from view. Tie it to a session together with change
-// 5's receipts, if parallel sessions ever make that bite.
+// built for the session whose check tool is running now: the person's own
+// words, never anything the model wrote. ok is false when that session
+// isn't known (CurrentCheckSession) or has no prompt log, so another
+// session's request never supports this session's draft.
 func LatestPersonRequest() (string, bool) {
-	dir := paths.StateDir()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	slug := CurrentCheckSession()
+	if slug == "" {
 		return "", false
 	}
-	var latestPath string
-	var latestMod time.Time
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), promptLogSuffix) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if latestPath == "" || info.ModTime().After(latestMod) {
-			latestPath, latestMod = filepath.Join(dir, e.Name()), info.ModTime()
-		}
-	}
-	if latestPath == "" {
-		return "", false
-	}
-	b, err := os.ReadFile(latestPath)
+	b, err := os.ReadFile(promptLogFile(slug))
 	if err != nil || len(b) == 0 {
 		return "", false
 	}
 	return string(b), true
+}
+
+// noHeadingsRe matches a decline word (no, without, skip, drop, omit, avoid, don't/do not use/include, leave out), then optional the/any/all and "section", then headings/headers/subheadings/subheads.
+var noHeadingsRe = regexp.MustCompile(`(?i)\b(?:no|without|skip|drop|omit|avoid|(?:don['’]t|do\s+not)\s+(?:use|include)|leave\s+out)\s+(?:(?:the|any|all)\s+)?(?:section\s+)?(?:headings|headers|subheadings|subheads)\b`)
+
+// PersonRequestedNoHeadings reports whether this session's own recorded
+// request (LatestPersonRequest -- never the model's retelling) matches
+// noHeadingsRe: a drafting model declaring spec.NoHeadings on its own
+// say never skips a genre's required sections. False when there's no
+// recorded request at all.
+func PersonRequestedNoHeadings() bool {
+	req, ok := LatestPersonRequest()
+	if !ok {
+		return false
+	}
+	for _, m := range noHeadingsRe.FindAllStringIndex(req, -1) {
+		if !negatedDeclineRe.MatchString(req[:m[0]]) {
+			return true
+		}
+	}
+	return false
+}
+
+// negatedDeclineRe matches a "don't", "do not", "never" or "not" right
+// before a noHeadingsRe match: "don't skip the headings" asks to keep them.
+// shortcut: only a negation right before the decline word counts, so "I do not want to skip the headings"
+// still matches; the first guard is the drafting model's own spec.noHeadings, which it sets only for a real decline.
+var negatedDeclineRe = regexp.MustCompile(`(?i)\b(?:don['’]t|do\s+not|never|not)\s+$`)
+
+// checkSessionFile names the one file recordCheckSession writes: which
+// session's call to a Byline check tool is about to run.
+func checkSessionFile() string {
+	return filepath.Join(paths.StateDir(), "check-session.json")
+}
+
+// checkSessionWindow is how long a recorded check call stays current. The
+// tool runs right after the hook that recorded it, so a short window is
+// enough, and it keeps a stale mark from naming the wrong session later.
+const checkSessionWindow = 2 * time.Minute
+
+// recordCheckSession notes, from the PreToolUse hook of a call to one of
+// Byline's own check tools, which session made it. byline-mcp's stdio
+// server is not given the session id, so this is how a receipt and the
+// prompt log get tied to the session that asked for the check. A hook
+// payload with no session id records "", and a receipt then carries none.
+//
+// shortcut: one file, so two sessions calling a check tool within the
+// same instant can swap marks. The window is one tool call wide; a
+// per-call id would need the app to pass one to the MCP server.
+func recordCheckSession(p map[string]any) {
+	name := str(field(p, "tool_name", "toolName"))
+	for _, suf := range documentCheckToolSuffixes {
+		if suf == "__byline_plan_check" || !strings.HasSuffix(name, suf) {
+			continue
+		}
+		b, err := json.Marshal(map[string]string{
+			"session": sessionSlug(str(field(p, "session_id", "sessionId"))),
+			"at":      time.Now().UTC().Format(time.RFC3339Nano),
+		})
+		if err == nil {
+			writeStateFile(checkSessionFile(), b)
+		}
+		return
+	}
+}
+
+// CurrentCheckSession returns the session slug recordCheckSession last
+// recorded, when that was within checkSessionWindow; "" when none was, or
+// when the call carried no session id.
+func CurrentCheckSession() string {
+	b, err := os.ReadFile(checkSessionFile())
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Session string `json:"session"`
+		At      string `json:"at"`
+	}
+	if json.Unmarshal(b, &m) != nil {
+		return ""
+	}
+	at, err := time.Parse(time.RFC3339Nano, m.At)
+	if err != nil || time.Since(at) > checkSessionWindow || time.Since(at) < -checkSessionWindow {
+		return ""
+	}
+	return m.Session
 }
 
 // documentAttemptFile names the mark that records this session (not

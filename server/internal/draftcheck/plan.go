@@ -57,7 +57,7 @@ func planCheckWith(s Spec, set *genres.Set) []Check {
 		sectionMapPlanCheck(s.Questions, s.SectionMap),
 	)
 	if genre != nil {
-		checks = append(checks, requiredSectionsMappedCheck(genre, s.SectionMap))
+		checks = append(checks, requiredSectionsMappedCheck(genre, s.SectionMap, s.NoHeadings))
 	}
 	checks = append(checks, planBudgetCheck(s.Budget, genre))
 	return checks
@@ -152,7 +152,16 @@ func sectionMapPlanCheck(questions []string, sectionMap *rules.Object) Check {
 // sectionMap (matched by name or alias, matchesSection's own rule). The
 // structure check's "required sections in order" can't run yet -- order
 // needs the draft's real headings -- so this checks presence only.
-func requiredSectionsMappedCheck(genre *genres.Genre, sectionMap *rules.Object) Check {
+//
+// noHeadings is spec.NoHeadings: with no headings coming, there's
+// nothing to map a section to in sectionMap either (same reason
+// requiredSectionsInOrderCheck skips its own heading match), so this
+// passes instead of telling the model to plan sections it was just told
+// not to write.
+func requiredSectionsMappedCheck(genre *genres.Genre, sectionMap *rules.Object, noHeadings bool) Check {
+	if noHeadings {
+		return Check{Name: "genre's required sections in sectionMap", Pass: true, Detail: []string{"no section headings requested; not checked"}}
+	}
 	var missing []string
 	n := 0
 	for _, sec := range genre.Sections {

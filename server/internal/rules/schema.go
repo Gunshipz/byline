@@ -13,13 +13,17 @@ import (
 
 // StructuralChecks names every structural check a rule's "structural" field
 // may name.
-var StructuralChecks = []string{"not_x_but_y", "three_or_more_no_X", "short_clause_colon_lowercase_payoff", "doubled_rather", "bold_label_colon_list_item", "title_case_heading", "emoji", "judgment_only"}
+var StructuralChecks = []string{"not_x_but_y", "three_or_more_no_X", "short_clause_colon_lowercase_payoff", "doubled_rather", "bold_label_colon_list_item", "title_case_heading", "emoji", "pseudo_cleft", "announce_lead_in", "semicolon_punchline", "model_opener", "em_dash_variants", "judgment_only"}
 
 // BaselineMetrics names every metric a voice_target "baseline" object may
 // hold a range for.
 var BaselineMetrics = []string{"contraction_rate", "first_person_rate", "sent_len_mean", "sent_len_cv", "second_person_rate", "comma_chain_rate"}
 
 var idRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+
+// sourceRe is the shape of a rule's "source" field: the name of the
+// upstream rule set and the commit it was adopted from, "name@abc1234".
+var sourceRe = regexp.MustCompile(`^[a-z][a-z0-9-]*@[0-9a-f]{7,40}$`)
 
 // Family is one of the writing-problem families a rule belongs to.
 type Family struct {
@@ -49,6 +53,15 @@ type Rule struct {
 	RemovedReason    string   `json:"removed_reason,omitempty"`
 	Retired          bool     `json:"retired,omitempty"`
 	Test             string   `json:"test,omitempty"`
+	// Source records where an adopted rule came from, as "name@commit"
+	// (for example "bia-writing@128416e"), so the next sync can tell which
+	// upstream version a rule matches.
+	Source string `json:"source,omitempty"`
+	// offAsWhole is set by a layer that switches off a string-only rule's
+	// last string, and cleared when a later layer adds strings back. The
+	// brief leaves out a rule while it is set. Kept apart from
+	// ExcludeFromBrief, which a core rule can carry on its own.
+	offAsWhole bool
 }
 
 // Core is the rules file Byline ships: core-rules.json.
@@ -159,6 +172,9 @@ func validateRule(r Rule, families map[int]bool) []error {
 	}
 	if r.Structural != "" && !stringIn(StructuralChecks, r.Structural) {
 		errs = append(errs, fmt.Errorf("rule %q: unknown structural check %q", r.ID, r.Structural))
+	}
+	if r.Source != "" && !sourceRe.MatchString(r.Source) {
+		errs = append(errs, fmt.Errorf("rule %q: source %q must look like name@commit, for example bia-writing@128416e", r.ID, r.Source))
 	}
 	return errs
 }

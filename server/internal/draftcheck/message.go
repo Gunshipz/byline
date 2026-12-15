@@ -62,7 +62,7 @@ func savedSignatureLines() []string {
 // cutSignature drops the sign-off block from the end of text: from the
 // first line that starts with one of the person's own signature lines, or
 // from a closing line such as "Thanks,", provided what's left is shaped
-// like a signature (see signatureShaped). Only the person's own lines
+// like a signature (see textutil.SignatureShaped). Only the person's own lines
 // start a block: a generic cue such as "Manager," also starts ordinary
 // sentences, and would let new lines after one go out unchecked.
 // shortcut: a sign-off with neither cue still counts as new words; setup
@@ -70,7 +70,7 @@ func savedSignatureLines() []string {
 func cutSignature(text string, sigLines []string) string {
 	lines := strings.Split(text, "\n")
 	for i, l := range lines {
-		if startsSignature(squash(l), sigLines) && signatureShaped(lines[i:]) {
+		if startsSignature(squash(l), sigLines) && textutil.SignatureShaped(lines[i:]) {
 			return strings.Join(lines[:i], "\n")
 		}
 	}
@@ -87,26 +87,6 @@ func startsSignature(line string, sigLines []string) bool {
 		}
 	}
 	return false
-}
-
-// signatureShaped reports whether lines are a sign-off block: 5 or fewer
-// non-blank lines of 12 words or fewer each, 30 words in all, so new
-// content can't go out unchecked behind a line that starts with the
-// person's name.
-func signatureShaped(lines []string) bool {
-	n, total := 0, 0
-	for _, l := range lines {
-		f := len(strings.Fields(l))
-		if f == 0 {
-			continue
-		}
-		n++
-		total += f
-		if n > 5 || f > 12 || total > 30 {
-			return false
-		}
-	}
-	return true
 }
 
 // squash trims s and collapses each run of spaces to one, so a saved

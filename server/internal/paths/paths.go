@@ -4,6 +4,7 @@
 package paths
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 )
@@ -40,3 +41,34 @@ func FailuresPath() string        { return filepath.Join(Home(), "failures.jsonl
 func LogsDir() string             { return filepath.Join(Home(), "logs") }
 func ToolCallLogPath() string     { return filepath.Join(LogsDir(), "tool-calls.jsonl") }
 func GateDecisionLogPath() string { return filepath.Join(LogsDir(), "gate-decisions.jsonl") }
+
+// TeamRulesPath is the team rules file, or "" when none is set. The
+// BYLINE_TEAM_RULES environment variable wins; otherwise the
+// team_rules_path key in settings.json is used. A relative setting is read
+// from the voice folder. The file itself is never created here.
+func TeamRulesPath() string {
+	if v := os.Getenv("BYLINE_TEAM_RULES"); v != "" {
+		return absOr(v, "")
+	}
+	raw, err := os.ReadFile(SettingsPath())
+	if err != nil {
+		return ""
+	}
+	var doc struct {
+		TeamRulesPath string `json:"team_rules_path"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.TeamRulesPath == "" {
+		return ""
+	}
+	return absOr(doc.TeamRulesPath, Home())
+}
+
+func absOr(v, base string) string {
+	if !filepath.IsAbs(v) && base != "" {
+		v = filepath.Join(base, v)
+	}
+	if abs, err := filepath.Abs(v); err == nil {
+		return abs
+	}
+	return filepath.Clean(v)
+}

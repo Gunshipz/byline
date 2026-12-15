@@ -37,7 +37,6 @@ server/internal/lint/cli.go
 server/internal/lint/lint.go
 server/internal/mcp/checkers.go
 server/internal/mcp/flag_test.go
-server/internal/mcp/setup_test.go
 server/internal/mcp/tool_check.go
 server/internal/mcp/tool_flag.go
 server/internal/mcp/tool_log_test.go
@@ -116,7 +115,6 @@ server/internal/mcp/helpers_test.go
 server/internal/mcp/server.go
 server/internal/mcp/server_test.go
 server/internal/mcp/settings_test.go
-server/internal/mcp/tool_setup.go
 server/internal/mcp/toolmode.go
 server/internal/mcp/tools.go
 server/internal/state/settings.go
@@ -133,7 +131,6 @@ server/internal/genres/genres_test.go
 server/internal/genres/normalize_test.go
 server/internal/genres/testdata/valid/genres.json
 server/internal/draftcheck/document.go
-server/internal/draftcheck/document_test.go
 server/internal/draftcheck/plan.go
 server/internal/draftcheck/plan_test.go
 server/internal/gate/stop.go
@@ -141,6 +138,9 @@ server/internal/gate/text_test.go
 skills/byline/references/patterns.md
 skills/byline/skill.json
 server/embed/skills/byline/skill.json
-# Left off since 1.4.1: gate.go, send_test.go, gate/state_test.go and
-# mcp/tools_test.go now name the private copy's other hosts. This copy
-# keeps its own versions, ported by hand at each release.
+server/internal/factlint/testdata/unsourced_task.json
+# Left off since 1.4.1, ported by hand at each release because the
+# private copy's versions name its other hosts, its rule ids or its
+# genres file: gate/gate.go, gate/send_test.go, gate/state_test.go,
+# mcp/tools_test.go, mcp/tool_setup.go (W36 for BW36), mcp/setup_test.go,
+# draftcheck/document_test.go (skips with no genres).

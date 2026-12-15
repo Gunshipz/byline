@@ -630,7 +630,7 @@
         "navigate the complexities",
         "navigate this"
       ],
-      "fix": "Use the clearest word, not the most impressive one.",
+      "fix": "Use the clearest word.",
       "bad": "Let's delve into the intricate landscape of adoption.",
       "good": "Here's what adoption looks like across the five tools.",
       "removed": [
@@ -1189,6 +1189,259 @@
       "bad": "Reservations open Friday at noon. Basically, noon on Friday is when people can start booking.",
       "good": "Reservations open Friday at noon.",
       "test": "A line whose only job is to say, in different words, what the previous line already said, including an ending that loops back to repeat the beginning."
+    },
+    {
+      "id": "W23",
+      "family": 3,
+      "name": "A sentence that saves its point for after 'is'",
+      "ban": "A sentence that builds a 'what ... is' or 'the thing ... is' frame, as in 'What we mean by this is' or 'The thing I'd fix is', so the reader waits through a setup before the real point shows up.",
+      "strings": [],
+      "structural": "pseudo_cleft",
+      "fix": "Lead with the point itself and drop the frame around it.",
+      "bad": "What we need for the picnic is a second grill.",
+      "good": "The picnic needs a second grill."
+    },
+    {
+      "id": "W24",
+      "family": 1,
+      "name": "A line that only points at the next line",
+      "ban": "A line of its own, ending in a colon, whose only job is to say that something follows, such as 'The short version:' or 'The upshot:'.",
+      "strings": [],
+      "structural": "announce_lead_in",
+      "fix": "Remove that line so the text opens on the thing it was pointing at.",
+      "bad": "The upshot:\nThe ferry now leaves twenty minutes earlier.",
+      "good": "The ferry now leaves twenty minutes earlier."
+    },
+    {
+      "id": "W25",
+      "family": 3,
+      "name": "A semicolon leading into a one-line verdict",
+      "ban": "A semicolon that hands off to a short verdict on the clause before it, such as '; that's the trick.' or '; it's not an accident.'.",
+      "strings": [],
+      "structural": "semicolon_punchline",
+      "fix": "Keep the fact and drop the verdict, or give the verdict its own sentence with a reason behind it.",
+      "bad": "The library stays open until nine on weekdays; that's the difference.",
+      "good": "The library stays open until nine on weekdays."
+    },
+    {
+      "id": "W26",
+      "family": 1,
+      "name": "A stock opener that teases a point instead of making it",
+      "ban": "A ready-made opener that announces a point is on its way, such as 'The key takeaway is', 'What makes X particularly valuable' or 'What is noteworthy is'.",
+      "strings": [],
+      "structural": "model_opener",
+      "fix": "Cut the opener and say the specific fact it was building up to.",
+      "bad": "The key takeaway is that the new kayak rack holds more boats.",
+      "good": "The new kayak rack holds twelve boats instead of eight."
+    },
+    {
+      "id": "W27",
+      "family": 4,
+      "name": "'Land' or 'ship' as a stand-in for a plainer verb",
+      "ban": "'Land' or 'ship' used as a figure of speech where a plain verb would say what happened, as in 'the proposal landed' or 'we shipped the notes to the board'. Weigh each case: software really ships, and planes really land.",
+      "strings": [],
+      "structural": "judgment_only",
+      "fix": "Swap in the verb that says what actually happened, such as 'was approved', 'was emailed' or 'got a warm reception', and keep the claim as strong as it was.",
+      "bad": "The fundraising pitch landed with the parents' committee.",
+      "good": "The parents' committee liked the fundraising pitch.",
+      "exception": "A real release of software or goods, or a plane, boat or parcel arriving.",
+      "test": "'Land' or 'ship' used as a figure of speech where a plain verb would say what happened, as in 'the proposal landed' or 'we shipped the notes to the board'. Weigh each case: software really ships, and planes really land."
+    },
+    {
+      "id": "W28",
+      "family": 4,
+      "name": "Office jargon that sounds busy and says nothing",
+      "ban": "Words and stock phrases that give writing a corporate sheen without adding a fact: robust, impactful, actionable, frictionless, learnings, ideate, and phrases such as 'deep dive', 'boil the ocean', 'level set', 'take this offline' or 'think outside the box'.",
+      "strings": [
+        "robust",
+        "impactful",
+        "actionable",
+        "frictionless",
+        "turnkey",
+        "value-add",
+        "ideate",
+        "learnings",
+        "incentivize",
+        "revolutionize",
+        "supercharge",
+        "unparalleled",
+        "deep dive",
+        "boil the ocean",
+        "think outside the box",
+        "level set",
+        "double-click on",
+        "net-net",
+        "take this offline",
+        "circle back",
+        "low-hanging fruit"
+      ],
+      "fix": "Name what the thing does or the fact behind it, and use the everyday verb, such as 'email', 'call' or 'check'.",
+      "bad": "Let's circle back with actionable learnings from the bake sale.",
+      "good": "Priya will send the bake sale tally and the two things to change by Tuesday.",
+      "exception": "A literal sense of the word, such as a deep dive off a reef or a frictionless surface in a physics problem."
+    },
+    {
+      "id": "W29",
+      "family": 4,
+      "name": "'Quietly' or 'silently' added for suspense",
+      "ban": "'Quietly' or 'silently' used to make an ordinary effect sound ominous, as in 'quietly drains' or 'silently spreads'. A literal case is fine, such as a fan that runs quietly.",
+      "strings": [],
+      "structural": "judgment_only",
+      "fix": "Describe what goes wrong, where it shows up, and why nothing flags it sooner.",
+      "bad": "A typo in the sign-up form quietly drains the mailing list.",
+      "good": "A typo in the sign-up form's email field drops about one address in ten, and nobody compares the list with the paper forms.",
+      "test": "'Quietly' or 'silently' used to make an ordinary effect sound ominous, as in 'quietly drains' or 'silently spreads'. A literal case is fine, such as a fan that runs quietly."
+    },
+    {
+      "id": "W30",
+      "family": 2,
+      "name": "Praising the question before answering it",
+      "ban": "Starting a reply by complimenting the person or what they asked, as in 'Excellent question' or 'Well spotted'.",
+      "strings": [
+        "great question",
+        "excellent question",
+        "love this question",
+        "great point",
+        "great catch",
+        "well spotted",
+        "glad you asked",
+        "you nailed it",
+        "you hit the nail on the head",
+        "thanks for flagging",
+        "you're so right"
+      ],
+      "fix": "Go straight to the answer or the correction; acting on the point already shows agreement.",
+      "bad": "Well spotted, the bus leaves from the north gate.",
+      "good": "The bus leaves from the north gate at 7:40."
+    },
+    {
+      "id": "W31",
+      "family": 1,
+      "name": "Labeling one remark as the candid one",
+      "ban": "A word that tags one statement as the straight truth, which hints that the others weren't: 'candidly', 'truth be told'.",
+      "strings": [
+        "candidly",
+        "truth be told",
+        "in all candor"
+      ],
+      "fix": "Drop the tag and let the statement stand.",
+      "bad": "Truth be told, the gym floor needs refinishing.",
+      "good": "The gym floor has worn through to bare wood under both hoops."
+    },
+    {
+      "id": "W32",
+      "family": 1,
+      "name": "'Plainly' used to vouch for the writer's own directness",
+      "ban": "'Plainly' used as a promise that the writer is speaking directly, as in 'stated plainly' or 'to say it plainly'. Weigh each use: 'plainly marked' describes something real.",
+      "strings": [],
+      "structural": "judgment_only",
+      "fix": "Remove the word and make the point.",
+      "bad": "Stated plainly, the raffle lost money.",
+      "good": "The raffle lost $85.",
+      "test": "'Plainly' used as a promise that the writer is speaking directly, as in 'stated plainly' or 'to say it plainly'. Weigh each use: 'plainly marked' describes something real."
+    },
+    {
+      "id": "W33",
+      "family": 1,
+      "name": "Brushing aside the question that was asked",
+      "ban": "Swapping the reader's question for one the writer likes better, as in 'The better question is' or 'That misses the point'.",
+      "strings": [
+        "the better question is",
+        "a better question is",
+        "that misses the point",
+        "the question we should be asking",
+        "that's the wrong question",
+        "the more useful question"
+      ],
+      "fix": "Answer what was asked first, then bring up the other question separately if it matters.",
+      "bad": "That misses the point. The better question is who books the hall.",
+      "good": "The hall is free on the 9th. Separately, who books it?"
+    },
+    {
+      "id": "W34",
+      "family": 1,
+      "name": "Promising the reader honesty instead of just being honest",
+      "ban": "Framing a statement as a moment of honesty with the reader, or urging the reader to be honest, as in 'I'll level with you' or 'let's be real'.",
+      "strings": [
+        "let's be real",
+        "I'll level with you",
+        "if we're being honest",
+        "let's not kid ourselves",
+        "I'll be honest with you"
+      ],
+      "fix": "Drop the frame and give the fact.",
+      "bad": "I'll level with you about the roof repair.",
+      "good": "The roof repair will run until the end of the month."
+    },
+    {
+      "id": "W35",
+      "family": 5,
+      "name": "Promising the writer's time without being told to",
+      "ban": "Volunteering the writer's time, help or schedule anywhere in a message, not just in the sign-off, when the writer never offered it: an offer to explain something, to set aside time, or a remark about when things can wait.",
+      "strings": [
+        "glad to help",
+        "I can take you through",
+        "I can set aside time",
+        "I can make time",
+        "no hurry on this",
+        "this can sit until"
+      ],
+      "fix": "Take the offer or the timing remark out, and check with the writer before putting one in.",
+      "bad": "I can take you through the seating chart before the dinner.",
+      "good": "The seating chart is attached, with each table labeled by family name.",
+      "exception": "The writer offered it in their own words, or a source records the offer."
+    },
+    {
+      "id": "W36",
+      "family": 4,
+      "name": "British spelling for a writer who spells the American way",
+      "ban": "In text for a writer who uses American spelling, British forms such as colour, centre, behaviour, licence, analyse, organise and programme, even in a reply to a thread that uses them.",
+      "strings": [
+        "programme",
+        "programmes",
+        "organisation",
+        "organisations",
+        "organise",
+        "organised",
+        "analyse",
+        "analysed",
+        "colour",
+        "colours",
+        "centre",
+        "centres",
+        "behaviour",
+        "behaviours",
+        "licence"
+      ],
+      "fix": "Switch to the American form: color, center, behavior, license, analyze, organize, program.",
+      "bad": "Our colour scheme for the community centre needs a licence.",
+      "good": "Our color scheme for the community center needs a license.",
+      "exception": "Names and quotations stay as written, and so does every spelling for a writer whose own samples are British."
+    },
+    {
+      "id": "W37",
+      "family": 4,
+      "name": "A home-made label used before anyone has explained it",
+      "ban": "A name the writer made up, such as 'the two-bin method', showing up before the reader has been told what it refers to. Spell out a made-up name the first time it appears, just as you would an abbreviation.",
+      "strings": [],
+      "structural": "judgment_only",
+      "fix": "Explain the name where it first appears, or use the longer plain description instead.",
+      "bad": "The two-bin method cut the food bank's sorting time.",
+      "good": "Sorting donations into a keep bin and a toss bin as they arrive cut the food bank's sorting time.",
+      "test": "A name the writer made up, such as 'the two-bin method', showing up before the reader has been told what it refers to. Spell out a made-up name the first time it appears, just as you would an abbreviation."
+    },
+    {
+      "id": "W38",
+      "family": 5,
+      "name": "Labeling something critical or urgent with no deadline",
+      "ban": "Calling a task 'critical' or 'urgent' without naming the date it has to be done by. A live emergency is the exception.",
+      "strings": [],
+      "structural": "judgment_only",
+      "fix": "Say the deadline and what goes wrong if it slips.",
+      "bad": "Getting the permit is critical.",
+      "good": "The permit has to be filed by June 3, or the street fair loses its place on the city calendar.",
+      "exception": "An emergency that is happening right now.",
+      "test": "Calling a task 'critical' or 'urgent' without naming the date it has to be done by. A live emergency is the exception."
     }
   ],
   "voice_target": {
@@ -1209,7 +1462,7 @@
     },
     "person": "'We' for work a team shared. 'I' for the writer's own opinions, asks and work.",
     "sentences": "Mixed lengths: a short statement, then a longer one that adds context. Avoid a run of sentences the same length.",
-    "asks": "The first sentence answers what the reader needs first, on its own. The decision and its date, and any ask, come in the next sentence or two. Two or more asks also go in a numbered list, one per line with who and by when, placed where the person's samples put theirs.",
+    "asks": "The first sentence answers what the reader needs first, on its own. The decision and its date, and any ask, come in the next sentence or two. In a reply or a message, two or more asks also go in a numbered list, one per line with who and by when, where the request or a source gives a date, placed where the person's samples put theirs; if the person's samples never use a list, the asks stay in prose, each still naming who and by when, where the request or a source gives a date. An executive summary or a document may end with its next steps as prose sentences that say who does what by when, where the request or a source names who and when.",
     "authority": "Claim no more authority than the writer did. A proposal stays a proposal.",
     "stance": "Say whether something is decided or proposed exactly as the writer did.",
     "praise": "Specific: what the person did and what it produced.",
@@ -1228,6 +1481,6 @@
     },
     "address_the_reader": "Write to the reader, not about them. Use 'you' when the message has a recipient.",
     "sentence_targets": "Setup measures the writer's sentence length and comma use from their own messages. Until then, mix short and long sentences.",
-    "length_floor": "Don't under-write. If the source has three substantive points, the draft has three, each with its reasoning."
+    "length_floor": "Don't under-write. If the source has three substantive points, the draft has three, each with its reasoning. When prose would add nothing the reader needs beyond the points themselves, send the points as a short list. If the writer's samples never use a list, keep it in their prose."
   }
 }
